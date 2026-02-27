@@ -137,7 +137,12 @@ void VIOWriter::writeLandmarkError(const double& stamp, const VIOState& trueStat
     landmarkErrorFile << line << '\n';
 }
 
-void VIOWriter::writeConsistency(const double& stamp, const VIOState& trueState, const VIO_eqf& filter) {
+void VIOWriter::writeConsistency(const double& stamp, const VIOState& trueState, const VIOFilter& filter) {
+
+    // Access the filter's internal state through public accessors
+    const VIOState& xi0 = filter.xi0();
+    const VIOGroup& X = filter.X();
+    const Eigen::MatrixXd& P = filter.Sigma();
 
     {
         if (!trueStateFile.is_open()) {
@@ -166,15 +171,15 @@ void VIOWriter::writeConsistency(const double& stamp, const VIOState& trueState,
 
         const double fullNEES = filter.computeNEES(trueState);
 
-        const liepp::SE3d errorPose = trueState.sensor.pose * filter.X.A.inverse();
-        const liepp::se3d poseEpsilon = liepp::SE3d::log(filter.xi0.sensor.pose.inverse() * errorPose);
-        const double poseNEES = poseEpsilon.transpose() * filter.Sigma.block<6, 6>(6, 6).inverse() * poseEpsilon;
+        const liepp::SE3d errorPose = trueState.sensor.pose * X.A.inverse();
+        const liepp::se3d poseEpsilon = liepp::SE3d::log(xi0.sensor.pose.inverse() * errorPose);
+        const double poseNEES = poseEpsilon.transpose() * P.block<6, 6>(6, 6).inverse() * poseEpsilon;
 
-        const Eigen::Vector3d attEpsilon = liepp::SO3d::log(filter.xi0.sensor.pose.R.inverse() * errorPose.R);
-        const double attitudeNEES = attEpsilon.transpose() * filter.Sigma.block<3, 3>(6, 6).inverse() * attEpsilon;
+        const Eigen::Vector3d attEpsilon = liepp::SO3d::log(xi0.sensor.pose.R.inverse() * errorPose.R);
+        const double attitudeNEES = attEpsilon.transpose() * P.block<3, 3>(6, 6).inverse() * attEpsilon;
 
         CSVLine line;
-        line << fullNEES << filter.xi0.Dim() << poseNEES << attitudeNEES;
+        line << fullNEES << xi0.Dim() << poseNEES << attitudeNEES;
         neesFile << line << '\n';
     }
 
@@ -185,9 +190,9 @@ void VIOWriter::writeConsistency(const double& stamp, const VIOState& trueState,
                                    "Sigma2_rx, Sigma2_ry, Sigma2_rz, Sigma2_px, Sigma2_py, Sigma2_pz\n";
         }
         poseConsistencyFile << std::setprecision(20) << stamp << ", " << std::setprecision(6);
-        const liepp::SE3d errorPose = trueState.sensor.pose * filter.X.A.inverse();
-        const liepp::se3d epsilon = liepp::SE3d::log(filter.xi0.sensor.pose.inverse() * errorPose);
-        const Eigen::Vector<double, 6> sigmaPoseVector = filter.Sigma.diagonal().segment<6>(6);
+        const liepp::SE3d errorPose = trueState.sensor.pose * X.A.inverse();
+        const liepp::se3d epsilon = liepp::SE3d::log(xi0.sensor.pose.inverse() * errorPose);
+        const Eigen::Vector<double, 6> sigmaPoseVector = P.diagonal().segment<6>(6);
 
         CSVLine line;
         line << epsilon << sigmaPoseVector;
@@ -201,9 +206,9 @@ void VIOWriter::writeConsistency(const double& stamp, const VIOState& trueState,
                                      "Sigma2_rx, Sigma2_ry, Sigma2_rz, Sigma2_px, Sigma2_py, Sigma2_pz\n";
         }
         cameraConsistencyFile << std::setprecision(20) << stamp << ", " << std::setprecision(6);
-        const liepp::SE3d errorCamera = filter.X.A * trueState.sensor.cameraOffset * filter.X.B.inverse();
-        const liepp::se3d epsilon = liepp::SE3d::log(filter.xi0.sensor.cameraOffset.inverse() * errorCamera);
-        const Eigen::Vector<double, 6> sigmaCameraVector = filter.Sigma.diagonal().segment<6>(15);
+        const liepp::SE3d errorCamera = X.A * trueState.sensor.cameraOffset * X.B.inverse();
+        const liepp::se3d epsilon = liepp::SE3d::log(xi0.sensor.cameraOffset.inverse() * errorCamera);
+        const Eigen::Vector<double, 6> sigmaCameraVector = P.diagonal().segment<6>(15);
 
         CSVLine line;
         line << epsilon << sigmaCameraVector;
@@ -218,8 +223,8 @@ void VIOWriter::writeConsistency(const double& stamp, const VIOState& trueState,
                    "Sigma2_gyr_x, Sigma2_gyr_y, Sigma2_gyr_z, Sigma2_acc_x, Sigma2_acc_y, Sigma2_acc_z\n";
         }
         biasConsistencyFile << std::setprecision(20) << stamp << ", " << std::setprecision(6);
-        const liepp::se3d epsilon = trueState.sensor.inputBias - filter.X.beta - filter.xi0.sensor.inputBias;
-        const Eigen::Vector<double, 6> sigmaBiasVector = filter.Sigma.diagonal().segment<6>(0);
+        const liepp::se3d epsilon = trueState.sensor.inputBias - X.beta - xi0.sensor.inputBias;
+        const Eigen::Vector<double, 6> sigmaBiasVector = P.diagonal().segment<6>(0);
 
         CSVLine line;
         line << epsilon << sigmaBiasVector;

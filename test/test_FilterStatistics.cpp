@@ -18,7 +18,6 @@
 #include <numeric>
 
 #include "eqvio/VIOFilterSettings.h"
-#include "eqvio/mathematical/VIO_eqf.h"
 #include "testing_utilities.h"
 #include "gtest/gtest.h"
 
@@ -32,12 +31,9 @@ class FilterStatisticsTest : public ::testing::Test {
         settings.initialPointDepthVariance = pow(0.01, 2);
         settings.initialBiasOmegaVariance = pow(0.01, 2);
         settings.initialBiasAccelVariance = pow(0.01, 2);
-        // settings.initialBiasOmegaVariance = pow(0.00001, 2);
-        // settings.initialBiasAccelVariance = pow(0.00001, 2);
-        // settings.initialAttitudeVariance = pow(0.00001, 2);
         settings.initialVelocityVariance = pow(0.1, 2);
         settings.initialPositionVariance = pow(0.001, 2);
-        filter = VIO_eqf{getCoordinates(settings.coordinateChoice), xi0, XHat0, Sigma0()};
+        filter = VIOFilter(xi0, settings);
         particles = generateInitialStateParticles(Sigma0());
 
         const cv::Size imageSize = cv::Size(752, 480);
@@ -53,17 +49,15 @@ class FilterStatisticsTest : public ::testing::Test {
     // Set up the settings and the initialise the filter.
     const std::vector<int> ids = {0, 1};
     const VIOState xi0 = reasonableStateElement(ids);
-    const VIOGroup XHat0 = VIOGroup::Identity(ids);
     VIOFilter::Settings settings;
-    VIO_eqf filter;
+    VIOFilter filter;
     std::vector<VIOState> particles;
     GIFT::GICameraPtr camPtr;
 
     const Eigen::MatrixXd Sigma0() const { return settings.constructInitialStateCovariance(ids.size()); }
     const Eigen::MatrixXd estimateParticleCovariance(const std::vector<VIOState>& particles) const {
-        // Assume the mean is already zero.
         Eigen::MatrixXd Sigma = Eigen::MatrixXd::Zero(xi0.Dim(), xi0.Dim());
-        const auto XInv = filter.X.inverse();
+        const auto XInv = filter.X().inverse();
         for (const auto& sample : particles) {
             const auto e = stateGroupAction(XInv, sample);
             const auto epsilon = getCoordinates(settings.coordinateChoice)->stateChart(e, xi0);
@@ -100,7 +94,6 @@ TEST_F(FilterStatisticsTest, initialDistribution) { EXPECT_NEAR(computeMeanNEES(
 TEST_F(FilterStatisticsTest, trueInputDistribution) {
     const double dt = 0.2;
     const IMUVelocity trueVel = IMUVelocity::Zero();
-    // const IMUVelocity trueVel = IMUVelocity(Eigen::Matrix<double, 6, 1>::Random().eval());
 
     for (int rep = 0; rep < 5; ++rep) {
         for (VIOState& xi : particles) {
@@ -116,7 +109,6 @@ TEST_F(FilterStatisticsTest, trueInputDistribution) {
 }
 
 TEST_F(FilterStatisticsTest, inputDistribution) {
-    // Create a particle distribution
     const double dt = 0.05;
     const IMUVelocity trueVel = IMUVelocity(Eigen::Matrix<double, 6, 1>::Random().eval());
     const auto inputGain = settings.constructInputGainMatrix();
@@ -128,7 +120,6 @@ TEST_F(FilterStatisticsTest, inputDistribution) {
 
         const Eigen::Vector<double, 12> mu = sampleGaussianDistribution(inputGain / dt);
         const IMUVelocity noisyInput = trueVel + mu;
-        // Integrate the filter
         filter.integrateRiccatiStateDiscrete(
             trueVel, dt, 0 * settings.constructInputGainMatrix(), 0 * settings.constructStateGainMatrix(ids.size()));
         filter.integrateObserverState(trueVel, dt, true);
@@ -138,7 +129,6 @@ TEST_F(FilterStatisticsTest, inputDistribution) {
 }
 
 TEST_F(FilterStatisticsTest, outputDistribution) {
-    // Compute the probability of each particle given a measurement and resample
     const Eigen::MatrixXd outputGain = settings.constructOutputGainMatrix(ids.size());
     const auto outputGainInv = outputGain.inverse().eval();
     const Eigen::VectorXd outputNoiseSample = sampleGaussianDistribution(outputGain);
@@ -147,7 +137,6 @@ TEST_F(FilterStatisticsTest, outputDistribution) {
     std::transform(
         particles.begin(), particles.end(), sampleWeights.begin(),
         [this, &outputGainInv, &measOutput, &outputNoiseSample](const auto& xi) {
-            // Compute the (non-normalised) probability of xi given y
             const auto estOutput = measureSystemState(xi, camPtr);
             Eigen::VectorXd outputError = measOutput - estOutput;
             const double logLikelihood = outputError.transpose() * outputGainInv * outputError;

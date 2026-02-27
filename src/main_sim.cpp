@@ -145,12 +145,12 @@ int main(int argc, char const* argv[]) {
             // Output filter data
             VIOState estimatedState = filter.stateEstimate();
             const VIOState trueState = simDataServer.getTrueState(filter.getTime());
-            const double NEES = filter.viewEqFState().computeNEES(trueState);
+            const double NEES = filter.computeNEES(trueState);
             if (writeStateFlag) {
                 vioWriter.writeStates(filter.getTime(), estimatedState);
                 vioWriter.writeFeatures(measData);
                 vioWriter.writeLandmarkError(filter.getTime(), trueState, estimatedState);
-                vioWriter.writeConsistency(filter.getTime(), trueState, filter.viewEqFState());
+                vioWriter.writeConsistency(filter.getTime(), trueState, filter);
             }
 
             std::cout << '\r' << NEES << std::flush;

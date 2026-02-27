@@ -8,8 +8,8 @@ include(CheckCXXCompilerFlag)
 # Options and settings
 option( EQVIO_BUILD_TESTS "Build Tests" ON)
 option( EQVIO_BUILD_VISUALISATION "Build Visualisation Tool" ON)
-option( EQVIO_BUILD_ROSBAG "Build EqVIO with rosbag reading enabled" OFF)
-option( EQVIO_SUPPORT_CONCEPTS "Build EqVIO using c++20 concepts" ON)
+option( EQVIO_BUILD_ROSBAG "Build EqVIO with rosbag reading enabled" ON)
+option( EQVIO_SUPPORT_CONCEPTS "Build EqVIO using c++20 concepts" OFF)
 option( EXTRA_WARNINGS "Enable extra warnings from gcc" ON)
 
 if(EQVIO_SUPPORT_CONCEPTS OR (${CMAKE_CXX_STANDARD} EQUAL 20))
@@ -75,6 +75,7 @@ endif()
 find_package(Eigen3 3 REQUIRED)
 find_package(OpenCV REQUIRED)
 find_package(yaml-cpp REQUIRED)
+find_package(GTSAM REQUIRED)
 
 
 # Add GIFT
@@ -132,7 +133,8 @@ set(EQVIO_HEADER_FILES
     include/eqvio/mathematical/EqFMatrices.h
     include/eqvio/mathematical/Geometry.h
     include/eqvio/mathematical/IMUVelocity.h
-    include/eqvio/mathematical/VIO_eqf.h
+    include/eqvio/gtsam/VIOTraits.h
+    include/eqvio/gtsam/VIOSymmetry.h
     include/eqvio/mathematical/VIOGroup.h
     include/eqvio/mathematical/VIOState.h
     include/eqvio/mathematical/VisionMeasurement.h
@@ -160,7 +162,6 @@ set(EQVIO_HEADER_FILES
 set(EQVIO_SOURCE_FILES
     src/mathematical/VIOState.cpp
     src/mathematical/VIOGroup.cpp
-    src/mathematical/VIO_eqf.cpp
     src/mathematical/VisionMeasurement.cpp
     src/mathematical/IMUVelocity.cpp
     src/mathematical/EqFMatrices.cpp
@@ -233,6 +234,7 @@ target_link_libraries(eqvio_lib
     ${EQVIO_MODULE_LIBS}
     ${OpenCV_LIBS}
     GIFT
+    gtsam
     ${rosbag_LIBRARIES}
     ${cv_bridge_LIBRARIES}
 )
