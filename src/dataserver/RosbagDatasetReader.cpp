@@ -22,9 +22,9 @@
 
 #include <filesystem>
 
-static IMUVelocity msgToIMU(const sensor_msgs::ImuPtr& imuMsg) {
+static gtsam::IMUVelocity msgToIMU(const sensor_msgs::ImuPtr& imuMsg) {
     assert(imuMsg != nullptr);
-    IMUVelocity data;
+    gtsam::IMUVelocity data;
     data.stamp = imuMsg->header.stamp.toSec();
     data.gyr << imuMsg->angular_velocity.x, imuMsg->angular_velocity.y, imuMsg->angular_velocity.z;
     data.acc << imuMsg->linear_acceleration.x, imuMsg->linear_acceleration.y, imuMsg->linear_acceleration.z;
@@ -101,11 +101,11 @@ std::unique_ptr<StampedImage> RosbagDatasetReader::nextImage() {
     return std::make_unique<StampedImage>(currentImage);
 }
 
-std::unique_ptr<IMUVelocity> RosbagDatasetReader::nextIMU() {
+std::unique_ptr<gtsam::IMUVelocity> RosbagDatasetReader::nextIMU() {
     if (imuViewIt == imuBagView.end()) {
         return nullptr;
     }
-    IMUVelocity currentIMU = msgToIMU(imuViewIt->instantiate<sensor_msgs::Imu>());
+    gtsam::IMUVelocity currentIMU = msgToIMU(imuViewIt->instantiate<sensor_msgs::Imu>());
     ++imuViewIt;
-    return std::make_unique<IMUVelocity>(currentIMU);
+    return std::make_unique<gtsam::IMUVelocity>(currentIMU);
 }

@@ -19,8 +19,8 @@
 
 #include "eqvio/LoopTimer.h"
 #include "eqvio/common/aofstream.h"
-#include "eqvio/mathematical/VIOState.h"
-#include "eqvio/VIOFilter.h"
+#include <gtsam_unstable/navigation/VIOState.h>
+#include "eqvio/EqVIOFilter.h"
 
 /** @brief A class to handle writing output for the VIO system
  *
@@ -53,7 +53,7 @@ class VIOWriter {
     VIOWriter(const std::string& outputDir);
 
     /** @brief Write the VIO states to the relevant files. */
-    void writeStates(const double& stamp, const VIOState& xi);
+    void writeStates(const double& stamp, const gtsam::VIOState& xi);
 
     /** @brief Write the feature measurements to file. */
     void writeFeatures(const VisionMeasurement& y);
@@ -61,6 +61,6 @@ class VIOWriter {
     /** @brief Write the system processing time to file. */
     void writeTiming(const LoopTimer::LoopTimingData& timingData);
 
-    void writeLandmarkError(const double& stamp, const VIOState& trueState, const VIOState& estState);
-    void writeConsistency(const double& stamp, const VIOState& trueState, const VIOFilter& filter);
+    void writeLandmarkError(const double& stamp, const gtsam::VIOState& trueState, const gtsam::VIOState& estState);
+    void writeConsistency(const double& stamp, const gtsam::VIOState& trueState, const EqVIOFilter& filter);
 };

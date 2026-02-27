@@ -20,6 +20,7 @@
 #include "yaml-cpp/yaml.h"
 
 #include "liepp/SE3.h"
+#include <gtsam/geometry/Pose3.h>
 
 namespace YAML {
 
@@ -55,6 +56,42 @@ template <> struct convert<liepp::SE3d> {
 
         rhs.x = position;
         rhs.R = attitude.normalized();
+
+        return true;
+    }
+};
+
+template <> struct convert<gtsam::Pose3> {
+    static Node encode(const gtsam::Pose3& rhs) {
+        const gtsam::Point3& position = rhs.translation();
+        const Eigen::Quaterniond attitude = rhs.rotation().toQuaternion();
+        Node node;
+        node.push_back("xw");
+        node.push_back(position.x());
+        node.push_back(position.y());
+        node.push_back(position.z());
+        node.push_back(attitude.w());
+        node.push_back(attitude.x());
+        node.push_back(attitude.y());
+        node.push_back(attitude.z());
+        return node;
+    }
+
+    static bool decode(const Node& node, gtsam::Pose3& rhs) {
+        if (!node.IsSequence() || node.size() != 8) {
+            return false;
+        }
+        Eigen::Vector3d position;
+        Eigen::Quaterniond attitude;
+        position.x() = node[1].as<double>();
+        position.y() = node[2].as<double>();
+        position.z() = node[3].as<double>();
+        attitude.w() = node[4].as<double>();
+        attitude.x() = node[5].as<double>();
+        attitude.y() = node[6].as<double>();
+        attitude.z() = node[7].as<double>();
+
+        rhs = gtsam::Pose3(gtsam::Rot3(attitude.normalized()), position);
 
         return true;
     }

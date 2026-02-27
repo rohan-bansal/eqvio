@@ -57,17 +57,17 @@ void APDatasetReader::readCamera(const std::string& cameraFileName) {
     camera = std::make_shared<GIFT::EquidistantCamera>(GIFT::EquidistantCamera(cv::Size(0, 0), K, distVec));
 }
 
-std::unique_ptr<IMUVelocity> APDatasetReader::nextIMU() {
+std::unique_ptr<gtsam::IMUVelocity> APDatasetReader::nextIMU() {
     if (!IMUCSVFile) {
         return nullptr;
     }
 
     CSVLine imuLine = IMUCSVFile.nextLine();
-    IMUVelocity temp;
+    gtsam::IMUVelocity temp;
     imuLine >> temp;
     temp.gyrBiasVel.setZero();
     temp.accBiasVel.setZero();
-    return std::make_unique<IMUVelocity>(temp);
+    return std::make_unique<gtsam::IMUVelocity>(temp);
 }
 
 std::unique_ptr<StampedImage> APDatasetReader::nextImage() {
@@ -91,18 +91,18 @@ std::unique_ptr<StampedImage> APDatasetReader::nextImage() {
     return std::make_unique<StampedImage>(temp);
 }
 
-std::vector<StampedPose> APDatasetReader::groundtruth() {
+std::vector<gtsam::StampedPose> APDatasetReader::groundtruth() {
     // Find the poses file
     assert(std::filesystem::exists(groundtruthFileName));
     std::ifstream poseFile = std::ifstream(groundtruthFileName);
     CSVReader poseFileIter(poseFile, ',');
     ++poseFileIter; // skip header
 
-    std::vector<StampedPose> poses;
+    std::vector<gtsam::StampedPose> poses;
 
     double prevPoseTime = -1e8;
     for (CSVLine row : poseFileIter) {
-        StampedPose pose;
+        gtsam::StampedPose pose;
         row >> pose.t >> pose.pose;
         if (pose.t > prevPoseTime + 1e-8) {
             // Avoid poses with the same timestamp.

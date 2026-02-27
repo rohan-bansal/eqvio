@@ -17,8 +17,8 @@
 
 #pragma once
 
-#include "eqvio/mathematical/IMUVelocity.h"
-#include "eqvio/mathematical/VIOState.h"
+#include <gtsam_unstable/navigation/IMUVelocity.h>
+#include <gtsam_unstable/navigation/VIOState.h>
 #include "eqvio/mathematical/VisionMeasurement.h"
 
 #include "opencv4/opencv2/core.hpp"
@@ -51,13 +51,13 @@ class DatasetReaderBase {
      *
      * @return a pointer to the next IMU data in the dataset. The pointer is null if no data remains
      */
-    virtual std::unique_ptr<IMUVelocity> nextIMU() = 0;
+    virtual std::unique_ptr<gtsam::IMUVelocity> nextIMU() = 0;
 
     /** @brief get a list of groundtruth poses
      *
      * @return a vector of stamped poses of the groundtruth. The vector is empty if no groundtruth is available.
      */
-    virtual std::vector<StampedPose> groundtruth() = 0;
+    virtual std::vector<gtsam::StampedPose> groundtruth() = 0;
 
     /** @brief Read a camera file.
      *
@@ -66,7 +66,7 @@ class DatasetReaderBase {
      */
     virtual void readCamera(const std::string& cameraFileName) = 0;
 
-    GIFT::GICameraPtr camera;                      ///< A shared pointer to the camera associated with the dataset.
-    std::shared_ptr<liepp::SE3d> cameraExtrinsics; ///< A shared pointer to the camera pose w.r.t. the IMU.
+    GIFT::GICameraPtr camera;                       ///< A shared pointer to the camera associated with the dataset.
+    std::shared_ptr<gtsam::Pose3> cameraExtrinsics; ///< A shared pointer to the camera pose w.r.t. the IMU.
     double cameraLag = 0.0;                        ///< The lag of the image data in the dataset w.r.t. the IMU data.
 };

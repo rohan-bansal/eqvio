@@ -130,13 +130,6 @@ set(EQVIO_HEADER_FILES
     include/eqvio/common/LieYaml.h
     include/eqvio/common/aofstream.h
 
-    include/eqvio/mathematical/EqFMatrices.h
-    include/eqvio/mathematical/Geometry.h
-    include/eqvio/mathematical/IMUVelocity.h
-    include/eqvio/gtsam/VIOTraits.h
-    include/eqvio/gtsam/VIOSymmetry.h
-    include/eqvio/mathematical/VIOGroup.h
-    include/eqvio/mathematical/VIOState.h
     include/eqvio/mathematical/VisionMeasurement.h
 
     include/eqvio/csv/CSVLine.h
@@ -153,22 +146,15 @@ set(EQVIO_HEADER_FILES
     include/eqvio/dataserver/ThreadedDataServer.h
     include/eqvio/dataserver/SimulationDataServer.h
 
-    include/eqvio/VIOFilter.h
-    include/eqvio/VIOFilterSettings.h
+    include/eqvio/GIFTCameraAdapter.h
+    include/eqvio/EqVIOFilter.h
+    include/eqvio/EqVIOFilterSettings.h
     include/eqvio/VIOSimulator.h
     include/eqvio/LoopTimer.h
     include/eqvio/VIOWriter.h
     )
 set(EQVIO_SOURCE_FILES
-    src/mathematical/VIOState.cpp
-    src/mathematical/VIOGroup.cpp
     src/mathematical/VisionMeasurement.cpp
-    src/mathematical/IMUVelocity.cpp
-    src/mathematical/EqFMatrices.cpp
-    src/mathematical/Geometry.cpp
-    src/mathematical/coordinateSuite/euclid.cpp
-    src/mathematical/coordinateSuite/invdepth.cpp
-    src/mathematical/coordinateSuite/normal.cpp
 
     src/dataserver/ASLDatasetReader.cpp
     src/dataserver/APDatasetReader.cpp
@@ -178,7 +164,7 @@ set(EQVIO_SOURCE_FILES
     src/dataserver/ThreadedDataServer.cpp
     src/dataserver/SimulationDataServer.cpp
 
-    src/VIOFilter.cpp
+    src/EqVIOFilter.cpp
     src/VIOSimulator.cpp
     src/LoopTimer.cpp
     src/VIOWriter.cpp
@@ -235,6 +221,7 @@ target_link_libraries(eqvio_lib
     ${OpenCV_LIBS}
     GIFT
     gtsam
+    gtsam_unstable
     ${rosbag_LIBRARIES}
     ${cv_bridge_LIBRARIES}
 )

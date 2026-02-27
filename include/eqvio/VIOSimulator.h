@@ -17,8 +17,8 @@
 
 #pragma once
 
-#include "eqvio/VIOFilterSettings.h"
-#include "eqvio/mathematical/VIOState.h"
+#include "eqvio/EqVIOFilterSettings.h"
+#include <gtsam_unstable/navigation/VIOState.h>
 
 /** @brief A simulator for VIO measurements from a given groundtruth trajectory.
  *
@@ -31,14 +31,14 @@ class VIOSimulator {
   protected:
     uint randomSeed = 0; ///< The value used to seed the random number generation
 
-    std::vector<StampedPose> poses;       ///< All the ground truth poses with time stamps.
-    std::vector<Landmark> inertialPoints; ///< All the points generated for the simulation world.
+    std::vector<gtsam::StampedPose> poses;       ///< All the ground truth poses with time stamps.
+    std::vector<gtsam::Landmark> inertialPoints; ///< All the points generated for the simulation world.
 
     size_t maxFeatures = 30; ///< The maximum number of features tracked at any given time.
     bool initialNoise = false;
     bool inputNoise = false;
     bool outputNoise = false;
-    VIOFilter::Settings filterSettings;
+    EqVIOFilter::Settings filterSettings;
 
     /** @brief Generate a number of points for the simulator world.
      *
@@ -50,10 +50,10 @@ class VIOSimulator {
      * on each of the six walls. The walls are determined as the extremities of the provided trajectory plus the given
      * distance.
      */
-    std::vector<Landmark>
+    std::vector<gtsam::Landmark>
     generateWorldPoints(const int num = 1000, const double distance = 1.0, const int numWalls = 1) const;
 
-    Eigen::Matrix3d getInertialStates(std::vector<StampedPose>::const_iterator it, const double& ct) const;
+    Eigen::Matrix3d getInertialStates(std::vector<gtsam::StampedPose>::const_iterator it, const double& ct) const;
 
   public:
     /** @brief Get a vision measurement at the given time.
@@ -74,13 +74,13 @@ class VIOSimulator {
      *
      * The IMU measurement at the given time is obtained by numerical differentiation using four groundtruth poses.
      */
-    IMUVelocity getIMU(const double& time, const double& samplingFrequency = -1) const;
+    gtsam::IMUVelocity getIMU(const double& time, const double& samplingFrequency = -1) const;
 
     /** @brief Get a const reference to the vector of ground truth poses.
      *
      * @return The ground truth stamped poses.
      */
-    const std::vector<StampedPose>& viewPoses() const;
+    const std::vector<gtsam::StampedPose>& viewPoses() const;
 
     /** @brief Get the full VIO state at the desired time.
      *
@@ -88,7 +88,7 @@ class VIOSimulator {
      * @param allowNoise Whether noise should be allowed to be added to the state.
      * @return The (potentially noisy) VIO state at the given time.
      */
-    VIOState getFullState(const double& time = -1, const bool& allowNoise = false) const;
+    gtsam::VIOState getFullState(const double& time = -1, const bool& allowNoise = false) const;
 
     VIOSimulator() = default;
 
@@ -98,9 +98,9 @@ class VIOSimulator {
      * @param settings The simulator settings YAML node
      */
     VIOSimulator(
-        const std::vector<StampedPose>& poses, const GIFT::GICameraPtr& camPtr,
-        const YAML::Node& settings = YAML::Node(), const VIOFilter::Settings& filterSettings = VIOFilter::Settings());
+        const std::vector<gtsam::StampedPose>& poses, const GIFT::GICameraPtr& camPtr,
+        const YAML::Node& settings = YAML::Node(), const EqVIOFilter::Settings& filterSettings = EqVIOFilter::Settings());
 
     GIFT::GICameraPtr cameraPtr;
-    liepp::SE3d cameraOffset = liepp::SE3d::Identity(); ///< The chosen offset between IMU and camera.
+    gtsam::Pose3 cameraOffset = gtsam::Pose3::Identity(); ///< The chosen offset between IMU and camera.
 };

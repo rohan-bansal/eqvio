@@ -33,9 +33,9 @@ class UZHFPVDatasetReader : public DatasetReaderBase {
 
   public:
     virtual std::unique_ptr<StampedImage> nextImage() override;
-    virtual std::unique_ptr<IMUVelocity> nextIMU() override;
+    virtual std::unique_ptr<gtsam::IMUVelocity> nextIMU() override;
     virtual void readCamera(const std::string& cameraFileName) override;
-    virtual std::vector<StampedPose> groundtruth() override;
+    virtual std::vector<gtsam::StampedPose> groundtruth() override;
 
     /** @brief Construct the UZH FPV dataset reader from the given dataset directory and simulation settings. */
     UZHFPVDatasetReader(const std::string& datasetFileName);

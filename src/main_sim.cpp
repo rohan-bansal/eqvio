@@ -15,7 +15,7 @@
     along with EqVIO.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include "eqvio/VIOFilterSettings.h"
+#include "eqvio/EqVIOFilterSettings.h"
 #include "eqvio/VIOWriter.h"
 #include "eqvio/dataserver/SimulationDataServer.h"
 
@@ -75,7 +75,7 @@ int main(int argc, char const* argv[]) {
     const double landmarkResetTime = program.get<double>("--landmarkReset");
     double lastLandmarkReset = landmarkResetTime > 0 ? 0.0 : std::nan("");
 
-    VIOFilter::Settings filterSettings(eqvioConfig["eqf"]);
+    EqVIOFilter::Settings filterSettings(eqvioConfig["eqf"]);
     SimulationDataServer simDataServer = SimulationDataServer(eqvioConfig["sim"], filterSettings);
 
     loopTimer.initialise(
@@ -98,9 +98,9 @@ int main(int argc, char const* argv[]) {
         filterSettings.cameraOffset = *simDataServer.cameraExtrinsics();
     }
     std::cout << "The camera extrinsics (pose of the camera w.r.t. the IMU) are:\n"
-              << filterSettings.cameraOffset.asMatrix() << std::endl;
+              << filterSettings.cameraOffset.matrix() << std::endl;
 
-    VIOFilter filter(simDataServer.getInitialCondition(), filterSettings);
+    EqVIOFilter filter(simDataServer.getInitialCondition(), filterSettings);
 
     // Set up output files
 
@@ -143,8 +143,8 @@ int main(int argc, char const* argv[]) {
             ++visionDataCounter;
 
             // Output filter data
-            VIOState estimatedState = filter.stateEstimate();
-            const VIOState trueState = simDataServer.getTrueState(filter.getTime());
+            gtsam::VIOState estimatedState = filter.stateEstimate();
+            const gtsam::VIOState trueState = simDataServer.getTrueState(filter.getTime());
             const double NEES = filter.computeNEES(trueState);
             if (writeStateFlag) {
                 vioWriter.writeStates(filter.getTime(), estimatedState);
@@ -167,7 +167,7 @@ int main(int argc, char const* argv[]) {
             }
 
         } else if (measType == MeasurementType::IMU) {
-            IMUVelocity imuData = simDataServer.getIMU();
+            gtsam::IMUVelocity imuData = simDataServer.getIMU();
             assert(!imuData.acc.hasNaN());
             assert(!imuData.gyr.hasNaN());
 
@@ -177,7 +177,7 @@ int main(int argc, char const* argv[]) {
             // Reset landmarks if requested
             if (filter.getTime() >= lastLandmarkReset + landmarkResetTime) {
                 lastLandmarkReset += landmarkResetTime;
-                const VIOState xi = simDataServer.getTrueState(filter.getTime(), true);
+                const gtsam::VIOState xi = simDataServer.getTrueState(filter.getTime(), true);
                 filter.setLandmarks(xi.cameraLandmarks);
             }
         }

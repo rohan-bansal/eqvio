@@ -46,9 +46,9 @@ StampedImage ThreadedDataServer::getImage() {
     return data;
 }
 
-IMUVelocity ThreadedDataServer::getIMU() {
+gtsam::IMUVelocity ThreadedDataServer::getIMU() {
     std::unique_lock lck(ioMutex);
-    IMUVelocity data = IMUQueue.front();
+    gtsam::IMUVelocity data = IMUQueue.front();
     IMUQueue.pop();
     return data;
 }
@@ -88,7 +88,7 @@ void ThreadedDataServer::fillQueues() {
             }
 
             if (IMUQueue.size() < maxIMUQueueSize) {
-                std::unique_ptr<IMUVelocity> nextIMUData = datasetReaderPtr->nextIMU();
+                std::unique_ptr<gtsam::IMUVelocity> nextIMUData = datasetReaderPtr->nextIMU();
                 if (nextIMUData) {
                     IMUQueue.emplace(*nextIMUData);
                 } else {

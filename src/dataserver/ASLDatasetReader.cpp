@@ -40,16 +40,16 @@ ASLDatasetReader::ASLDatasetReader(const std::string& datasetMainDir) {
     readCamera(cameraFileName);
 }
 
-std::unique_ptr<IMUVelocity> ASLDatasetReader::nextIMU() {
+std::unique_ptr<gtsam::IMUVelocity> ASLDatasetReader::nextIMU() {
     if (!IMUCSVFile) {
         return nullptr;
     }
 
     CSVLine imuLine = IMUCSVFile.nextLine();
-    IMUVelocity temp;
+    gtsam::IMUVelocity temp;
     imuLine >> temp;
     temp.stamp *= 1e-9;
-    return std::make_unique<IMUVelocity>(temp);
+    return std::make_unique<gtsam::IMUVelocity>(temp);
 }
 
 std::unique_ptr<StampedImage> ASLDatasetReader::nextImage() {
@@ -98,21 +98,21 @@ void ASLDatasetReader::readCamera(const std::string& cameraFileName) {
     Eigen::Matrix4d extrinsics_matrix(extrinsics_entries.data());
     // The data is in row-major form, but eigen uses column-major by default.
     extrinsics_matrix.transposeInPlace();
-    cameraExtrinsics = std::make_unique<liepp::SE3d>(extrinsics_matrix);
+    cameraExtrinsics = std::make_shared<gtsam::Pose3>(gtsam::Pose3(extrinsics_matrix));
 }
 
-std::vector<StampedPose> ASLDatasetReader::groundtruth() {
+std::vector<gtsam::StampedPose> ASLDatasetReader::groundtruth() {
     // Find the poses file
     assert(std::filesystem::exists(groundtruthFileName));
     std::ifstream poseFile = std::ifstream(groundtruthFileName);
     CSVReader poseFileIter(poseFile, ',');
     ++poseFileIter; // skip header
 
-    std::vector<StampedPose> poses;
+    std::vector<gtsam::StampedPose> poses;
 
     double prevPoseTime = -1e8;
     for (CSVLine row : poseFileIter) {
-        StampedPose pose;
+        gtsam::StampedPose pose;
         row >> pose.t >> pose.pose;
         pose.t *= 1.0e-9;
         if (pose.t > prevPoseTime + 1e-8) {

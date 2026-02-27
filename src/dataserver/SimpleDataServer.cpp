@@ -34,8 +34,8 @@ StampedImage SimpleDataServer::getImage() {
     return retImageData;
 }
 
-IMUVelocity SimpleDataServer::getIMU() {
-    IMUVelocity retIMUData = *nextIMUData;
+gtsam::IMUVelocity SimpleDataServer::getIMU() {
+    gtsam::IMUVelocity retIMUData = *nextIMUData;
     nextIMUData = datasetReaderPtr->nextIMU();
     return retIMUData;
 }

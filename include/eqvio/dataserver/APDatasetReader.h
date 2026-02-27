@@ -35,8 +35,8 @@ class APDatasetReader : public DatasetReaderBase {
 
   public:
     virtual std::unique_ptr<StampedImage> nextImage() override;
-    virtual std::unique_ptr<IMUVelocity> nextIMU() override;
-    virtual std::vector<StampedPose> groundtruth() override;
+    virtual std::unique_ptr<gtsam::IMUVelocity> nextIMU() override;
+    virtual std::vector<gtsam::StampedPose> groundtruth() override;
 
     APDatasetReader() = default;
 

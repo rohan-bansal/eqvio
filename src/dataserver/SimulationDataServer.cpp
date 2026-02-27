@@ -20,64 +20,63 @@
 
 double initialTime;
 
-std::vector<StampedPose>
+std::vector<gtsam::StampedPose>
 generateLineTrajectory(const double& endTime, const double& frequency, const double initialTime) {
-    liepp::SE3d pose = liepp::SE3d(liepp::SO3d::Identity(), {1.0, 0.0, 0.0});
+    gtsam::Pose3 pose = gtsam::Pose3(gtsam::Rot3::Identity(), Eigen::Vector3d(1.0, 0.0, 0.0));
     const int numPoses = std::floor(endTime * frequency);
 
     const double sinTime = 10.0;
 
-    std::vector<StampedPose> trajectory(numPoses);
+    std::vector<gtsam::StampedPose> trajectory(numPoses);
     for (int i = 0; i < numPoses; ++i) {
         const double t0 = i / frequency + initialTime;
 
         const double newCoord = 5 * (2 * (t0 + std::sin(t0 * 3.14 * 2 / sinTime)) / endTime - 1);
         // const double newCoord = 5 * std::sin(4 * 3.14 * t0 / endTime);
-        pose.x = Eigen::Vector3d(0, newCoord, 0);
+        pose = gtsam::Pose3(pose.rotation(), Eigen::Vector3d(0, newCoord, 0));
         // pose.x.x() = 0.1 * std::sin(2 * t0 / sinTime * 2 * 3.14);
         // pose.x.z() = 0.1 * std::sin(1.5 * t0 / sinTime * 2 * 3.14);
         // pose.x = Eigen::Vector3d(newCoord, 0, 0);
-        trajectory.at(i) = StampedPose{t0 - initialTime, pose};
+        trajectory.at(i) = gtsam::StampedPose{t0 - initialTime, pose};
     }
 
     return trajectory;
 }
 
-std::vector<StampedPose>
+std::vector<gtsam::StampedPose>
 generateWaveTrajectory(const double& endTime, const double& frequency, const double initialTime) {
-    liepp::SE3d pose = liepp::SE3d(liepp::SO3d::Identity(), {1.0, 0.0, 0.0});
     const int numPoses = std::floor(endTime * frequency);
 
     constexpr double circleTime = 20.0;
 
-    std::vector<StampedPose> trajectory(numPoses);
+    std::vector<gtsam::StampedPose> trajectory(numPoses);
     for (int i = 0; i < numPoses; ++i) {
         const double t0 = i / frequency + initialTime;
 
         const double angle = 3.14 * 2 * t0 / circleTime;
-        pose.R = liepp::SO3d::exp(Eigen::Vector3d(0, 0, angle));
-        pose.x = Eigen::Vector3d(std::cos(angle), std::sin(angle), 0.2 * std::sin(10 * angle));
+        const gtsam::Rot3 R = gtsam::Rot3::Expmap(Eigen::Vector3d(0, 0, angle));
+        const Eigen::Vector3d x = Eigen::Vector3d(std::cos(angle), std::sin(angle), 0.2 * std::sin(10 * angle));
 
-        trajectory.at(i) = StampedPose{t0 - initialTime, pose};
+        trajectory.at(i) = gtsam::StampedPose{t0 - initialTime, gtsam::Pose3(R, x)};
     }
 
     return trajectory;
 }
 
-std::vector<StampedPose>
+std::vector<gtsam::StampedPose>
 generateSquareTrajectory(const double& endTime, const double& frequency, const double initialTime) {
-    liepp::SO3d attitude = liepp::SO3d::Identity();
+    gtsam::Rot3 attitude = gtsam::Rot3::Identity();
     Eigen::Vector3d position = Eigen::Vector3d(1.0, 0.0, 0.0);
     const int numPoses = std::floor(endTime * frequency);
 
     constexpr double squareTime = 20.0;
 
-    std::vector<StampedPose> trajectory(numPoses);
+    std::vector<gtsam::StampedPose> trajectory(numPoses);
     for (int i = 0; i < numPoses; ++i) {
         const double t0 = i / frequency + initialTime;
 
-        // attitude = liepp::SO3d::exp(Eigen::Vector3d(0, 0, (std::sin(t0 * 2 / squareTime) + 1) * 3.14));
-        attitude = liepp::SO3d::exp(Eigen::Vector3d(0, 0, (-t0 * 2 / squareTime) * 3.14));
+        // attitude = gtsam::Rot3::Expmap(Eigen::Vector3d(0, 0, (std::sin(t0 * 2 / squareTime) + 1) * 3.14));
+        attitude = gtsam::Rot3::Expmap(Eigen::Vector3d(0, 0, (-t0 * 2 / squareTime) * 3.14));
 
         const double time01AlongSide = ((t0 / squareTime * 4) - int(t0 / squareTime * 4));
         assert(time01AlongSide >= 0 && time01AlongSide <= 1);
@@ -103,21 +102,21 @@ generateSquareTrajectory(const double& endTime, const double& frequency, const d
             break;
         }
 
-        trajectory.at(i) = StampedPose{t0 - initialTime, liepp::SE3d(attitude, position)};
+        trajectory.at(i) = gtsam::StampedPose{t0 - initialTime, gtsam::Pose3(attitude, position)};
     }
 
     return trajectory;
 }
 
-std::vector<StampedPose>
+std::vector<gtsam::StampedPose>
 generateSinTrajectory(const double& endTime, const double& frequency, const double initialTime) {
-    liepp::SO3d attitude = liepp::SO3d::Identity();
+    gtsam::Rot3 attitude = gtsam::Rot3::Identity();
     Eigen::Vector3d position = Eigen::Vector3d(0.0, 0.0, 0.0);
     const int numPoses = std::floor(endTime * frequency);
 
     constexpr double sinTime = 20.0;
 
-    std::vector<StampedPose> trajectory(numPoses);
+    std::vector<gtsam::StampedPose> trajectory(numPoses);
     for (int i = 0; i < numPoses; ++i) {
         const double t0 = i / frequency + initialTime;
 
@@ -129,14 +128,14 @@ generateSinTrajectory(const double& endTime, const double& frequency, const doub
         attVec.x() = std::cos(5 * t0 / sinTime) * 3.14 / 4;
         attVec.y() = std::cos(-6 * t0 / sinTime) * 3.14 / 4;
         attVec.z() = std::cos(4 * t0 / sinTime) * 3.14 / 4;
-        attitude = liepp::SO3d::exp(attVec);
-        trajectory.at(i) = StampedPose{t0 - initialTime, liepp::SE3d(attitude, position)};
+        attitude = gtsam::Rot3::Expmap(attVec);
+        trajectory.at(i) = gtsam::StampedPose{t0 - initialTime, gtsam::Pose3(attitude, position)};
     }
 
     return trajectory;
 }
 
-std::vector<StampedPose> SimulationDataServer::generateTrajectory(const YAML::Node& choice) const {
+std::vector<gtsam::StampedPose> SimulationDataServer::generateTrajectory(const YAML::Node& choice) const {
     double desiredFreq = 10 * std::max(imuFreq, imageFreq);
     std::random_device rd;
     initialTime = double(rd()) * maxSimulationTime / rd.max();
@@ -189,19 +188,19 @@ MeasurementType SimulationDataServer::nextMeasurementType() const {
     }
 }
 
-VIOState SimulationDataServer::getInitialCondition() const { return simulator.getFullState(0.0, true); }
+gtsam::VIOState SimulationDataServer::getInitialCondition() const { return simulator.getFullState(0.0, true); }
 
-VIOState SimulationDataServer::getTrueState(const double& stamp, const bool& withNoise) const {
+gtsam::VIOState SimulationDataServer::getTrueState(const double& stamp, const bool& withNoise) const {
     return simulator.getFullState(stamp, withNoise);
 }
 
-std::shared_ptr<liepp::SE3d> SimulationDataServer::cameraExtrinsics() const {
-    return std::make_shared<liepp::SE3d>(simulator.cameraOffset);
+std::shared_ptr<gtsam::Pose3> SimulationDataServer::cameraExtrinsics() const {
+    return std::make_shared<gtsam::Pose3>(simulator.cameraOffset);
 }
 
 StampedImage SimulationDataServer::getImage() { throw std::runtime_error("Cannot request images from the simulator."); }
 
-IMUVelocity SimulationDataServer::getIMU() { return getSimIMU(); }
+gtsam::IMUVelocity SimulationDataServer::getIMU() { return getSimIMU(); }
 
 double SimulationDataServer::nextTime() const {
     const double nextMeasTime = std::min(nextImageTime(), nextIMUTime());
@@ -214,16 +213,16 @@ VisionMeasurement SimulationDataServer::getSimVision() {
     return measurement;
 }
 
-IMUVelocity SimulationDataServer::getSimIMU() {
+gtsam::IMUVelocity SimulationDataServer::getSimIMU() {
     const auto measurement = simulator.getIMU(nextIMUTime(), imuFreq);
     ++imuMeasCount;
     return measurement;
 }
 
-SimulationDataServer::SimulationDataServer(const YAML::Node& simSettings, const VIOFilter::Settings& filterSettings) {
+SimulationDataServer::SimulationDataServer(const YAML::Node& simSettings, const EqVIOFilter::Settings& filterSettings) {
     safeConfig(simSettings["duration"], maxSimulationTime);
 
-    const std::vector<StampedPose> poses = generateTrajectory(simSettings["trajectory"]);
+    const std::vector<gtsam::StampedPose> poses = generateTrajectory(simSettings["trajectory"]);
 
     GIFT::GICameraPtr camPtr = std::make_shared<GIFT::PinholeCamera>(generatePinholeCameraSquare());
     simulator = VIOSimulator(poses, camPtr, simSettings, filterSettings);
@@ -233,5 +232,5 @@ SimulationDataServer::SimulationDataServer(const YAML::Node& simSettings, const 
 
     Eigen::Matrix3d cameraRotation;
     cameraRotation << 0, 0, 1, -1, 0, 0, 0, -1, 0;
-    simulator.cameraOffset.R = liepp::SO3d(cameraRotation);
+    simulator.cameraOffset = gtsam::Pose3(gtsam::Rot3(cameraRotation), simulator.cameraOffset.translation());
 }

@@ -41,25 +41,25 @@ class DataServerBase {
     /** @brief Get a pointer to the dataset camera intrinsics*/
     virtual GIFT::GICameraPtr camera() const;
     /** @brief Get a pointer to the dataset camera extrinsics*/
-    virtual std::shared_ptr<liepp::SE3d> cameraExtrinsics() const;
+    virtual std::shared_ptr<gtsam::Pose3> cameraExtrinsics() const;
     /** @brief Get the full groundtruth trajectory if it is available. Otherwise the returned vector is empty. */
-    virtual std::vector<StampedPose> getTrajectory() {return datasetReaderPtr->groundtruth();}
+    virtual std::vector<gtsam::StampedPose> getTrajectory() {return datasetReaderPtr->groundtruth();}
 
-    virtual std::shared_ptr<liepp::SE3d> groundTruthPose(const double stamp = -1) const;
+    virtual std::shared_ptr<gtsam::Pose3> groundTruthPose(const double stamp = -1) const;
 
     /** @brief Get the type of the next measurement in the dataset.*/
     virtual MeasurementType nextMeasurementType() const = 0;
     /** @brief Get the next image data. */
     virtual StampedImage getImage() = 0;
     /** @brief Get the next IMU data. */
-    virtual IMUVelocity getIMU() = 0;
+    virtual gtsam::IMUVelocity getIMU() = 0;
     /** @brief Get the timestamp of the next data, IMU or image.*/
     virtual double nextTime() const = 0;
 
     /** @brief get a simulated vision measurement at the time of the next real image data.*/
     virtual VisionMeasurement getSimVision();
     /** @brief get a simulated IMU measurement at the time of the next real IMU data.*/
-    virtual IMUVelocity getSimIMU();
+    virtual gtsam::IMUVelocity getSimIMU();
 
     /** @brief Construct a data server with a new dataset reader
      *

@@ -45,16 +45,16 @@ UZHFPVDatasetReader::UZHFPVDatasetReader(const std::string& datasetMainDir) {
     }
 }
 
-std::unique_ptr<IMUVelocity> UZHFPVDatasetReader::nextIMU() {
+std::unique_ptr<gtsam::IMUVelocity> UZHFPVDatasetReader::nextIMU() {
     if (!IMUCSVFile) {
         return nullptr;
     }
 
     CSVLine imuLine = IMUCSVFile.nextLine();
     int num;
-    IMUVelocity temp;
+    gtsam::IMUVelocity temp;
     imuLine >> num >> temp;
-    return std::make_unique<IMUVelocity>(temp);
+    return std::make_unique<gtsam::IMUVelocity>(temp);
 }
 
 std::unique_ptr<StampedImage> UZHFPVDatasetReader::nextImage() {
@@ -111,10 +111,10 @@ void UZHFPVDatasetReader::readCamera(const std::string& cameraFileName) {
         extrinsics_matrix.row(i) = Eigen::Vector4d(extrinsics_rows[i].data()).transpose();
     }
     // The UZH FPV dataset reports the pose of the IMU w.r.t. the camera, so it needs to be inverted.
-    cameraExtrinsics = std::make_unique<liepp::SE3d>(extrinsics_matrix.inverse());
+    cameraExtrinsics = std::make_shared<gtsam::Pose3>(gtsam::Pose3(extrinsics_matrix).inverse());
 }
 
-std::vector<StampedPose> UZHFPVDatasetReader::groundtruth() {
+std::vector<gtsam::StampedPose> UZHFPVDatasetReader::groundtruth() {
     const std::string groundtruthFileName = baseDir + "groundtruth.txt";
 
     assert(std::filesystem::exists(groundtruthFileName));
@@ -122,12 +122,12 @@ std::vector<StampedPose> UZHFPVDatasetReader::groundtruth() {
     CSVReader poseFileIter(poseFile, ' ');
     ++poseFileIter; // skip header
 
-    std::vector<StampedPose> poses;
+    std::vector<gtsam::StampedPose> poses;
 
     double prevPoseTime = -1e8;
     for (CSVLine row : poseFileIter) {
 
-        StampedPose pose;
+        gtsam::StampedPose pose;
         row >> pose.t >> pose.pose;
         if (pose.t > prevPoseTime + 1e-8) {
             // Avoid poses with the same timestamp.

@@ -22,7 +22,7 @@
 #include <numeric>
 #include <algorithm>
 
-liepp::SE3d alignUmeyama(const std::vector<Eigen::Vector3d>& points1, const std::vector<Eigen::Vector3d>& points2) {
+gtsam::Pose3 alignUmeyama(const std::vector<Eigen::Vector3d>& points1, const std::vector<Eigen::Vector3d>& points2) {
     // Find the SE(3) alignment matrix between points 1 and points 2.
     // The points should be aligned in terms of the index: point 1_i corresponds to point 2_i.
     // We find $(R,x) \in \mathbf{SE}(3)$ to minimise $\sum_{i=1}^n \vert (R p_i + x) - q_i \vert^2$ where $p_i$ are the points1 and $q_i$ are the points2.
@@ -60,14 +60,14 @@ liepp::SE3d alignUmeyama(const std::vector<Eigen::Vector3d>& points1, const std:
     }
 
     const Eigen::Matrix3d RMat = svd.matrixU() * S * svd.matrixV().transpose();
-    const liepp::SO3d R = liepp::SO3d(RMat);
+    const gtsam::Rot3 R = gtsam::Rot3(RMat);
     const double s = 1./sigma1Squared * scaleSum;
-    const Eigen::Vector3d x = mu2 - s * (R * mu1);
+    const Eigen::Vector3d x = mu2 - s * (R.rotate(mu1));
 
-    return liepp::SE3d(R, x);
+    return gtsam::Pose3(R, x);
 }
 
-liepp::SE3d alignTrajectories(const std::vector<StampedPose>& estTrajectory, const std::vector<StampedPose>& refTrajectory) {
+gtsam::Pose3 alignTrajectories(const std::vector<gtsam::StampedPose>& estTrajectory, const std::vector<gtsam::StampedPose>& refTrajectory) {
     // Find an alignment between an estimated and a reference trajectory.
     // To disambiguate, we try to align the estimated trajectory to the reference.
 
@@ -96,11 +96,11 @@ liepp::SE3d alignTrajectories(const std::vector<StampedPose>& estTrajectory, con
             break;
 
         // Add the ref and estimated pose to the lists
-        estTrajectoryMatched.emplace_back(estTrajectoryIt->pose.x);
-        refTrajectoryMatched.emplace_back(refTrajectoryIt->pose.x);
+        estTrajectoryMatched.emplace_back(estTrajectoryIt->pose.translation());
+        refTrajectoryMatched.emplace_back(refTrajectoryIt->pose.translation());
     }
     if (estTrajectoryMatched.size() == 0) {
-        return liepp::SE3d::Identity();
+        return gtsam::Pose3::Identity();
     }
     if (estTrajectoryMatched.size() <= 100) {
         return refTrajectory.begin()->pose * estTrajectory.begin()->pose.inverse();
@@ -131,12 +131,12 @@ void VIOVisualiser::displayFeatureImage(const std::vector<GIFT::Feature>& featur
     cv::waitKey(1);
 }
 
-void VIOVisualiser::setGroundTruthTrajectory(const std::vector<StampedPose>& groundTruthTrajectory) {
+void VIOVisualiser::setGroundTruthTrajectory(const std::vector<gtsam::StampedPose>& groundTruthTrajectory) {
     this->groundTruthTrajectory = groundTruthTrajectory;
 }
 
 #if EQVIO_BUILD_VISUALISATION
-void VIOVisualiser::updateMapDisplay(const VIOState& state, const double& time) {
+void VIOVisualiser::updateMapDisplay(const gtsam::VIOState& state, const double& time) {
     if (!plotter) {
         plotter = std::make_unique<Plotter>();
     }
@@ -144,10 +144,10 @@ void VIOVisualiser::updateMapDisplay(const VIOState& state, const double& time) 
         return;
 
     // Save the IMU pose to the trajectory
-    estimatedTrajectory.emplace_back(StampedPose{time, state.sensor.pose});
+    estimatedTrajectory.emplace_back(gtsam::StampedPose{time, state.sensor.pose});
 
     // Find the current groundtruth pose
-    auto GTPoseIt = std::find_if(groundTruthTrajectory.begin(), groundTruthTrajectory.end(), 
+    auto GTPoseIt = std::find_if(groundTruthTrajectory.begin(), groundTruthTrajectory.end(),
         [time](const auto& tPose){return tPose.t >= time;});
     if (GTPoseIt != groundTruthTrajectory.begin()) {
         --GTPoseIt;
@@ -157,12 +157,12 @@ void VIOVisualiser::updateMapDisplay(const VIOState& state, const double& time) 
     if (!groundTruthTrajectory.empty()) {
         alignmentMatrix = alignTrajectories(estimatedTrajectory, groundTruthTrajectory);
     }
-    const liepp::SE3d aligned_imu_pose = alignmentMatrix * state.sensor.pose;
+    const gtsam::Pose3 aligned_imu_pose = alignmentMatrix * state.sensor.pose;
 
     // Construct the estimated and groundtruth position trails.
     std::vector<Eigen::Vector3d> groundTruthPositionTrail;
-    for (const StampedPose & tPose : groundTruthTrajectory) {
-        groundTruthPositionTrail.emplace_back(tPose.pose.x);
+    for (const gtsam::StampedPose& tPose : groundTruthTrajectory) {
+        groundTruthPositionTrail.emplace_back(tPose.pose.translation());
         if (tPose.t > time) {
             break;
         }
@@ -171,20 +171,20 @@ void VIOVisualiser::updateMapDisplay(const VIOState& state, const double& time) 
     std::transform(estimatedTrajectory.begin(), estimatedTrajectory.end(), positionTrail.begin(),
     [this](const auto & tPose) {
         const auto& [t, pose] = tPose;
-        return (alignmentMatrix * pose).x;
+        return (alignmentMatrix * pose).translation();
     });
 
     constexpr int minimumLife = 3;
-    liepp::SE3d cameraPose = aligned_imu_pose * state.sensor.cameraOffset;
+    gtsam::Pose3 cameraPose = aligned_imu_pose * state.sensor.cameraOffset;
 
     // Get the inertial points
     std::vector<Eigen::Vector3d> currentPoints(state.cameraLandmarks.size());
     std::transform(
         state.cameraLandmarks.begin(), state.cameraLandmarks.end(), currentPoints.begin(),
-        [&cameraPose](const Landmark& pt) { return cameraPose * pt.p; });
+        [&cameraPose](const gtsam::Landmark& pt) { return cameraPose.transformFrom(pt.p); });
 
     // Update the lifetime of the current points
-    for (const Landmark& lm : state.cameraLandmarks) {
+    for (const gtsam::Landmark& lm : state.cameraLandmarks) {
         auto it = pointLifetimeCounter.find(lm.id);
         if (it == pointLifetimeCounter.end()) {
             pointLifetimeCounter[lm.id] = 1;
@@ -194,15 +194,15 @@ void VIOVisualiser::updateMapDisplay(const VIOState& state, const double& time) 
     }
 
     // Save and display persistent points with sufficient lifetime
-    for (const Landmark& lm : state.cameraLandmarks) {
+    for (const gtsam::Landmark& lm : state.cameraLandmarks) {
         if (pointLifetimeCounter.at(lm.id) > minimumLife) {
-            persistentPoints[lm.id] = state.sensor.pose * state.sensor.cameraOffset * lm.p;
+            persistentPoints[lm.id] = (state.sensor.pose * state.sensor.cameraOffset).transformFrom(lm.p);
         }
     }
     std::vector<Eigen::Vector3d> worldPoints(persistentPoints.size());
     std::transform(persistentPoints.begin(), persistentPoints.end(), worldPoints.begin(), [this](const auto& lm) {
         const auto& [id, p] = lm;
-        return alignmentMatrix * p;
+        return alignmentMatrix.transformFrom(p);
     });
 
     // Draw the points
@@ -212,19 +212,19 @@ void VIOVisualiser::updateMapDisplay(const VIOState& state, const double& time) 
 
     // Draw the IMU and camera axes
     plotter->drawLine(positionTrail, Eigen::Vector4d(1, 1, 1, 1), 2);
-    plotter->drawLine({aligned_imu_pose.x, cameraPose.x}, Eigen::Vector4d(1, 0, 1, 1), 2);
-    plotter->drawAxes(cameraPose.asMatrix());
-    plotter->drawAxes(aligned_imu_pose.asMatrix(), 1.0, 5);
+    plotter->drawLine({aligned_imu_pose.translation(), cameraPose.translation()}, Eigen::Vector4d(1, 0, 1, 1), 2);
+    plotter->drawAxes(cameraPose.matrix());
+    plotter->drawAxes(aligned_imu_pose.matrix(), 1.0, 5);
 
     // Add the groundtruth trajectory and pose
     if (groundTruthPositionTrail.size() >= 2) {
         plotter->drawLine(groundTruthPositionTrail, Eigen::Vector4d(0, 0, 0, 1), 2);
-        plotter->drawAxes(GTPoseIt->pose.asMatrix());
+        plotter->drawAxes(GTPoseIt->pose.matrix());
     }
 
     // Turn off the hold and lock the view to be centred on the estimated pose.
     plotter->hold = false;
-    plotter->lockOrigin(aligned_imu_pose.x);
+    plotter->lockOrigin(aligned_imu_pose.translation());
 }
 
 VIOVisualiser::~VIOVisualiser() {
@@ -235,7 +235,7 @@ VIOVisualiser::~VIOVisualiser() {
 
 #else
 
-void VIOVisualiser::updateMapDisplay(const VIOState& state, const double& time) {}
+void VIOVisualiser::updateMapDisplay(const gtsam::VIOState& state, const double& time) {}
 VIOVisualiser::~VIOVisualiser() = default;
 
 #endif

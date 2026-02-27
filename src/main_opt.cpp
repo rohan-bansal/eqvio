@@ -16,8 +16,8 @@
 */
 
 #include "eqvio/LoopTimer.h"
-#include "eqvio/VIOFilter.h"
-#include "eqvio/VIOFilterSettings.h"
+#include "eqvio/EqVIOFilter.h"
+#include "eqvio/EqVIOFilterSettings.h"
 #include "eqvio/VIOSimulator.h"
 #include "eqvio/VIOWriter.h"
 #include "eqvio/dataserver/dataservers.h"
@@ -139,15 +139,15 @@ int main(int argc, char const* argv[]) {
     visualiser.setGroundTruthTrajectory(dataServer->getTrajectory());
 
     // Initialise the filter
-    VIOFilter::Settings filterSettings(eqvioConfig["eqf"]);
+    EqVIOFilter::Settings filterSettings(eqvioConfig["eqf"]);
     if (dataServer->cameraExtrinsics()) {
         std::cout << "Camera extrinsics were provided by the dataset, overriding those in the filter settings."
                   << std::endl;
         filterSettings.cameraOffset = *dataServer->cameraExtrinsics();
     }
     std::cout << "The camera extrinsics (pose of the camera w.r.t. the IMU) are:\n"
-              << filterSettings.cameraOffset.asMatrix() << std::endl;
-    VIOFilter filter(filterSettings);
+              << filterSettings.cameraOffset.matrix() << std::endl;
+    EqVIOFilter filter(filterSettings);
 
     // Initialise the feature tracker
     GIFT::PointFeatureTracker featureTracker = GIFT::PointFeatureTracker(dataServer->camera());
@@ -222,7 +222,7 @@ int main(int argc, char const* argv[]) {
 
             // Output filter data
             loopTimer.startTiming("write output");
-            VIOState estimatedState = filter.stateEstimate();
+            gtsam::VIOState estimatedState = filter.stateEstimate();
             if (writeStateFlag) {
                 vioWriter.writeStates(filter.getTime(), estimatedState);
                 vioWriter.writeFeatures(measData);
@@ -245,7 +245,7 @@ int main(int argc, char const* argv[]) {
             }
 
         } else if (measType == MeasurementType::IMU) {
-            IMUVelocity imuData;
+            gtsam::IMUVelocity imuData;
             if (simimuFlag) {
                 imuData = dataServer->getSimIMU();
             } else {

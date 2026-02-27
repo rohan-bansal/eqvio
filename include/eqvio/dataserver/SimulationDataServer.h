@@ -39,14 +39,14 @@ class SimulationDataServer : public DataServerBase {
   public:
     virtual MeasurementType nextMeasurementType() const override;
     virtual StampedImage getImage() override;
-    virtual IMUVelocity getIMU() override;
+    virtual gtsam::IMUVelocity getIMU() override;
     virtual double nextTime() const override;
 
     virtual VisionMeasurement getSimVision() override;
-    virtual IMUVelocity getSimIMU() override;
+    virtual gtsam::IMUVelocity getSimIMU() override;
 
     /** @brief Get the exact initial condition of the VIO system. */
-    virtual VIOState getInitialCondition() const;
+    virtual gtsam::VIOState getInitialCondition() const;
 
     /** @brief Get the true state of the VIO State at a time
      *
@@ -54,11 +54,11 @@ class SimulationDataServer : public DataServerBase {
      * @param withNoise True if noise should be added to the requested state.
      * @return The VIO state at the time stamp with noise if requested.
      */
-    virtual VIOState getTrueState(const double& stamp, const bool& withNoise = false) const;
+    virtual gtsam::VIOState getTrueState(const double& stamp, const bool& withNoise = false) const;
 
-    virtual std::shared_ptr<liepp::SE3d> cameraExtrinsics() const;
+    virtual std::shared_ptr<gtsam::Pose3> cameraExtrinsics() const;
 
-    std::vector<StampedPose> generateTrajectory(const YAML::Node& choice) const;
+    std::vector<gtsam::StampedPose> generateTrajectory(const YAML::Node& choice) const;
 
     /** @brief construct the simulation data server without provided trajectory.
      *
@@ -66,5 +66,5 @@ class SimulationDataServer : public DataServerBase {
      */
     SimulationDataServer(
         const YAML::Node& simSettings = YAML::Node(),
-        const VIOFilter::Settings& filterSettings = VIOFilter::Settings());
+        const EqVIOFilter::Settings& filterSettings = EqVIOFilter::Settings());
 };

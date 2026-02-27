@@ -33,7 +33,7 @@ void DataServerBase::readCamera(const std::string& cameraFileName) {
     }
 }
 
-std::shared_ptr<liepp::SE3d> DataServerBase::cameraExtrinsics() const { return datasetReaderPtr->cameraExtrinsics; }
+std::shared_ptr<gtsam::Pose3> DataServerBase::cameraExtrinsics() const { return datasetReaderPtr->cameraExtrinsics; }
 
 GIFT::GICameraPtr DataServerBase::camera() const { return datasetReaderPtr->camera; }
 
@@ -42,15 +42,15 @@ VisionMeasurement DataServerBase::getSimVision() {
     return simulator.getVision(image.stamp);
 }
 
-IMUVelocity DataServerBase::getSimIMU() {
-    const IMUVelocity imu = getIMU();
+gtsam::IMUVelocity DataServerBase::getSimIMU() {
+    const gtsam::IMUVelocity imu = getIMU();
     return simulator.getIMU(imu.stamp);
 }
 
-std::shared_ptr<liepp::SE3d> DataServerBase::groundTruthPose(const double stamp) const {
+std::shared_ptr<gtsam::Pose3> DataServerBase::groundTruthPose(const double stamp) const {
     if (simulator.viewPoses().empty()) {
         return nullptr;
     } else {
-        return std::make_shared<liepp::SE3d>(simulator.getFullState(stamp, false).sensor.pose);
+        return std::make_shared<gtsam::Pose3>(simulator.getFullState(stamp, false).sensor.pose);
     }
 }

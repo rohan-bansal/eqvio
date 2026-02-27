@@ -19,7 +19,7 @@
 
 #include "GIFT/Feature.h"
 #include "Plotter.h"
-#include "eqvio/mathematical/VIOState.h"
+#include <gtsam_unstable/navigation/VIOState.h>
 
 /** @brief A class to handle visualisation of VIO state
  *
@@ -29,11 +29,11 @@
 class VIOVisualiser {
   protected:
 #if EQVIO_BUILD_VISUALISATION
-    std::map<int, int> pointLifetimeCounter;               ///< The number of frames each point has been seen by id number.
-    std::map<int, Eigen::Vector3d> persistentPoints;       ///< The points that have existed for a sufficiently long time.
-    std::vector<StampedPose> estimatedTrajectory;          ///< The history of all robot poses over time.
-    std::vector<StampedPose> groundTruthTrajectory;        ///< The ground truth trajectory if provided.
-    liepp::SE3d alignmentMatrix = liepp::SE3d::Identity(); ///< The matrix used to align estimated poses to the groundtruth.
+    std::map<int, int> pointLifetimeCounter;                ///< The number of frames each point has been seen by id number.
+    std::map<int, Eigen::Vector3d> persistentPoints;        ///< The points that have existed for a sufficiently long time.
+    std::vector<gtsam::StampedPose> estimatedTrajectory;   ///< The history of all robot poses over time.
+    std::vector<gtsam::StampedPose> groundTruthTrajectory; ///< The ground truth trajectory if provided.
+    gtsam::Pose3 alignmentMatrix = gtsam::Pose3::Identity(); ///< The matrix used to align estimated poses to the groundtruth.
 
     std::unique_ptr<Plotter> plotter; ///< A plotter instance to use when drawing the VIO state.
 #endif
@@ -43,13 +43,13 @@ class VIOVisualiser {
      *
      * @param state The state to be added to the map display.
      */
-    void updateMapDisplay(const VIOState& state, const double& time);
+    void updateMapDisplay(const gtsam::VIOState& state, const double& time);
 
     /** @brief Set the groundtruth trajectory to compare with the estimated VIO state.
      *
      * @param groundTruthTrajectory The groundtruth trajectory obtained from the dataset.
      */
-    void setGroundTruthTrajectory(const std::vector<StampedPose>& groundTruthTrajectory);
+    void setGroundTruthTrajectory(const std::vector<gtsam::StampedPose>& groundTruthTrajectory);
 
     /** @brief Displays the features as points on an image.
      *

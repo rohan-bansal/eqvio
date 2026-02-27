@@ -25,9 +25,11 @@
 #include <vector>
 
 #include "eigen3/Eigen/Core"
-#include "liepp/SE3.h"
-#include "liepp/SO3.h"
-#include "liepp/SOT3.h"
+#include <gtsam/geometry/Pose3.h>
+#include <gtsam/geometry/Rot3.h>
+#include <gtsam_unstable/geometry/SOT3.h>
+#include <gtsam_unstable/navigation/IMUVelocity.h>
+#include <gtsam_unstable/navigation/VIOGroup.h>
 
 /** @file */
 
@@ -218,53 +220,145 @@ template <typename Derived> CSVLine& operator<<(CSVLine& line, const Eigen::Quat
     return line << q.w() << q.x() << q.y() << q.z();
 }
 
-/** @brief Write an SO(3) element to a csv line
+/** @brief Write a gtsam::Rot3 element to a csv line (as quaternion w,x,y,z)
  *
  * @param line The CSV line where the data should be placed.
- * @param R The SO(3) element to write.
+ * @param R The Rot3 element to write.
  * @return A reference to the csv line with the data emplaced.
  */
-inline CSVLine& operator<<(CSVLine& line, const liepp::SO3d& R) { return line << R.asQuaternion(); }
+inline CSVLine& operator<<(CSVLine& line, const gtsam::Rot3& R) {
+    const Eigen::Quaterniond q = R.toQuaternion();
+    return line << q;
+}
 
-/** @brief Write a csv line to an SO(3) element
+/** @brief Write a csv line to a gtsam::Rot3 element
  *
- * @param line The line containing the SO(3) data.
- * @param R A reference to the SO(3) element where the data should be placed.
+ * @param line The line containing the Rot3 data (quaternion w,x,y,z).
+ * @param R A reference to the Rot3 element where the data should be placed.
  * @return A reference to the csv line with the quaternion data removed.
  */
-inline CSVLine& operator>>(CSVLine& line, liepp::SO3d& R) {
+inline CSVLine& operator>>(CSVLine& line, gtsam::Rot3& R) {
     Eigen::Quaterniond q;
     line >> q;
-    R.fromQuaternion(q);
+    R = gtsam::Rot3(q);
     return line;
 }
 
-/** @brief Write an SE(3) element to a csv line
+/** @brief Write a gtsam::Pose3 element to a csv line (translation then rotation quaternion)
  *
  * @param line The CSV line where the data should be placed.
- * @param P The SE(3) element to write.
+ * @param P The Pose3 element to write.
  * @return A reference to the csv line with the data emplaced.
  */
-inline CSVLine& operator<<(CSVLine& line, const liepp::SE3d& P) { return line << P.x << P.R; }
-/** @brief Write a csv line to an SE(3) element
- *
- * @param line The line containing the SE(3) data.
- * @param P A reference to the SE(3) element where the data should be placed.
- * @return A reference to the csv line with the quaternion data removed.
- */
-inline CSVLine& operator>>(CSVLine& line, liepp::SE3d& P) { return line >> P.x >> P.R; }
+inline CSVLine& operator<<(CSVLine& line, const gtsam::Pose3& P) {
+    return line << P.translation() << P.rotation();
+}
 
-/** @brief Write a SOT(3) element to a csv line
+/** @brief Write a csv line to a gtsam::Pose3 element
+ *
+ * @param line The line containing the Pose3 data (translation then rotation quaternion).
+ * @param P A reference to the Pose3 element where the data should be placed.
+ * @return A reference to the csv line with the data removed.
+ */
+inline CSVLine& operator>>(CSVLine& line, gtsam::Pose3& P) {
+    Eigen::Vector3d t;
+    gtsam::Rot3 R;
+    line >> t >> R;
+    P = gtsam::Pose3(R, t);
+    return line;
+}
+
+/** @brief Write a gtsam::SOT3 element to a csv line (scale then rotation quaternion)
  *
  * @param line The CSV line where the data should be placed.
- * @param Q The SOT(3) element to write.
+ * @param Q The SOT3 element to write.
  * @return A reference to the csv line with the data emplaced.
  */
-inline CSVLine& operator<<(CSVLine& line, const liepp::SOT3d& Q) { return line << Q.a << Q.R; }
-/** @brief Write a csv line to an SOT(3) element
+inline CSVLine& operator<<(CSVLine& line, const gtsam::SOT3& Q) {
+    return line << Q.scale() << Q.rotation();
+}
+
+/** @brief Write a csv line to a gtsam::SOT3 element
  *
- * @param line The line containing the SOT(3) data.
- * @param Q A reference to the SOT(3) element where the data should be placed.
- * @return A reference to the csv line with the quaternion data removed.
+ * @param line The line containing the SOT3 data (scale then rotation quaternion).
+ * @param Q A reference to the SOT3 element where the data should be placed.
+ * @return A reference to the csv line with the data removed.
  */
-inline CSVLine& operator>>(CSVLine& line, liepp::SOT3d& Q) { return line >> Q.a >> Q.R; }
+inline CSVLine& operator>>(CSVLine& line, gtsam::SOT3& Q) {
+    double s;
+    gtsam::Rot3 R;
+    line >> s >> R;
+    Q = gtsam::SOT3(R, s);
+    return line;
+}
+
+/** @brief Write a gtsam::IMUVelocity to a csv line
+ *
+ * @param line The CSV line where the data should be placed.
+ * @param imu The IMUVelocity to write.
+ * @return A reference to the csv line with the data emplaced.
+ */
+inline CSVLine& operator<<(CSVLine& line, const gtsam::IMUVelocity& imu) {
+    return line << imu.stamp << imu.gyr << imu.acc << imu.gyrBiasVel << imu.accBiasVel;
+}
+
+/** @brief Write a csv line to a gtsam::IMUVelocity
+ *
+ * @param line The line containing the IMUVelocity data.
+ * @param imu A reference to the IMUVelocity where the data should be placed.
+ * @return A reference to the csv line with the data removed.
+ */
+inline CSVLine& operator>>(CSVLine& line, gtsam::IMUVelocity& imu) {
+    line >> imu.stamp >> imu.gyr >> imu.acc;
+    if (line.empty()) {
+        return line;
+    } else {
+        return line >> imu.gyrBiasVel >> imu.accBiasVel;
+    }
+}
+
+/** @brief Write a gtsam::VIOSensorState to a csv line
+ *
+ * @param line The CSV line where the data should be placed.
+ * @param sensor The VIOSensorState to write.
+ * @return A reference to the csv line with the data emplaced.
+ */
+inline CSVLine& operator<<(CSVLine& line, const gtsam::VIOSensorState& sensor) {
+    return line << sensor.pose << sensor.velocity << sensor.cameraOffset << sensor.inputBias;
+}
+
+/** @brief Write a gtsam::VIOState to a csv line
+ *
+ * @param line The CSV line where the data should be placed.
+ * @param state The VIOState to write.
+ * @return A reference to the csv line with the data emplaced.
+ */
+inline CSVLine& operator<<(CSVLine& line, const gtsam::VIOState& state) {
+    line << state.sensor;
+    line << static_cast<int>(state.cameraLandmarks.size());
+    for (const gtsam::Landmark& lm : state.cameraLandmarks) {
+        line << lm.id << lm.p;
+    }
+    return line;
+}
+
+/** @brief Write a gtsam::VIOGroup to a csv line */
+inline CSVLine& operator<<(CSVLine& line, const gtsam::VIOGroup& X) {
+    line << X.beta << X.A << X.B << X.w;
+    line << static_cast<int>(X.Q.size());
+    for (size_t i = 0; i < X.Q.size(); ++i) {
+        line << X.id[i] << X.Q[i];
+    }
+    return line;
+}
+
+/** @brief Write an Eigen::MatrixXd to a csv line (row-major) */
+inline CSVLine& operator<<(CSVLine& line, const Eigen::MatrixXd& mat) {
+    line << static_cast<int>(mat.rows()) << static_cast<int>(mat.cols());
+    for (int i = 0; i < mat.rows(); ++i) {
+        for (int j = 0; j < mat.cols(); ++j) {
+            line << mat(i, j);
+        }
+    }
+    return line;
+}

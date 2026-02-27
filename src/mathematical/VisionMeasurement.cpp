@@ -16,7 +16,6 @@
 */
 
 #include "eqvio/mathematical/VisionMeasurement.h"
-#include "eqvio/mathematical/VIOState.h"
 
 using namespace std;
 using namespace Eigen;
@@ -69,6 +68,7 @@ VisionMeasurement operator-(const VisionMeasurement& y1, const VisionMeasurement
     yDiff.cameraPtr = y1.cameraPtr;
     return yDiff;
 }
+
 VisionMeasurement::operator Eigen::VectorXd() const {
     vector<int> ids = getIds();
     Eigen::VectorXd result = Eigen::VectorXd(2 * ids.size());
@@ -87,4 +87,28 @@ VisionMeasurement operator+(const VisionMeasurement& y, const Eigen::VectorXd& e
         ++i;
     }
     return result;
+}
+
+VisionMeasurement measureSystemState(const gtsam::VIOState& state, const GIFT::GICameraPtr& cameraPtr) {
+    VisionMeasurement result;
+    transform(
+        state.cameraLandmarks.begin(), state.cameraLandmarks.end(),
+        std::inserter(result.camCoordinates, result.camCoordinates.begin()),
+        [&cameraPtr](const gtsam::Landmark& lm) { return std::make_pair(lm.id, cameraPtr->projectPoint(lm.p)); });
+    result.cameraPtr = cameraPtr;
+    return result;
+}
+
+VisionMeasurement outputGroupAction(const gtsam::VIOGroup& X, const VisionMeasurement& measurement) {
+    VisionMeasurement newMeasurements;
+    for (size_t i = 0; i < X.Q.size(); ++i) {
+        const auto it = measurement.camCoordinates.find(X.id[i]);
+        if (it != measurement.camCoordinates.end()) {
+            const Vector3d bearing = measurement.cameraPtr->undistortPoint(it->second);
+            newMeasurements.camCoordinates[X.id[i]] =
+                measurement.cameraPtr->projectPoint(X.Q[i].rotation().inverse() * bearing);
+        }
+    }
+    newMeasurements.cameraPtr = measurement.cameraPtr;
+    return newMeasurements;
 }

@@ -30,7 +30,7 @@ VIOWriter::VIOWriter(const std::string& providedOutputDir) : outputDir(providedO
     }
 }
 
-void VIOWriter::writeStates(const double& stamp, const VIOState& xi) {
+void VIOWriter::writeStates(const double& stamp, const gtsam::VIOState& xi) {
     { // Write the IMU pose to file
         if (!IMUStateFile.is_open()) {
             IMUStateFile.open(outputDir + "IMUState.csv");
@@ -72,9 +72,9 @@ void VIOWriter::writeStates(const double& stamp, const VIOState& xi) {
         }
         pointsFile << std::setprecision(20) << stamp << ", " << std::setprecision(6);
         CSVLine line;
-        const liepp::SE3d PC = xi.sensor.pose * xi.sensor.cameraOffset;
+        const gtsam::Pose3 PC = xi.sensor.pose * xi.sensor.cameraOffset;
         for (const auto& q : xi.cameraLandmarks) {
-            line << q.id << PC * q.p;
+            line << q.id << PC.transformFrom(q.p);
         }
         pointsFile << line << '\n';
     }
@@ -114,7 +114,7 @@ void VIOWriter::writeTiming(const LoopTimer::LoopTimingData& timingData) {
     timingFile << line << '\n';
 }
 
-void VIOWriter::writeLandmarkError(const double& stamp, const VIOState& trueState, const VIOState& estState) {
+void VIOWriter::writeLandmarkError(const double& stamp, const gtsam::VIOState& trueState, const gtsam::VIOState& estState) {
     if (!landmarkErrorFile.is_open()) {
         landmarkErrorFile.open(outputDir + "landmarkError.csv");
         landmarkErrorFile << "time, lm_err_1, lm_err_2, ...\n";
@@ -123,10 +123,10 @@ void VIOWriter::writeLandmarkError(const double& stamp, const VIOState& trueStat
     landmarkErrorFile << std::setprecision(20) << stamp << ", " << std::setprecision(6);
     CSVLine line;
 
-    for (const Landmark& lm : trueState.cameraLandmarks) {
+    for (const gtsam::Landmark& lm : trueState.cameraLandmarks) {
         auto it = std::find_if(
             estState.cameraLandmarks.begin(), estState.cameraLandmarks.end(),
-            [&lm](const Landmark& lmEst) { return lmEst.id == lm.id; });
+            [&lm](const gtsam::Landmark& lmEst) { return lmEst.id == lm.id; });
         if (it == estState.cameraLandmarks.end()) {
             line << std::nan("");
         } else {
@@ -137,11 +137,11 @@ void VIOWriter::writeLandmarkError(const double& stamp, const VIOState& trueStat
     landmarkErrorFile << line << '\n';
 }
 
-void VIOWriter::writeConsistency(const double& stamp, const VIOState& trueState, const VIOFilter& filter) {
+void VIOWriter::writeConsistency(const double& stamp, const gtsam::VIOState& trueState, const EqVIOFilter& filter) {
 
     // Access the filter's internal state through public accessors
-    const VIOState& xi0 = filter.xi0();
-    const VIOGroup& X = filter.X();
+    const gtsam::VIOState& xi0 = filter.xi0();
+    const gtsam::VIOGroup& X = filter.X();
     const Eigen::MatrixXd& P = filter.Sigma();
 
     {
@@ -164,18 +164,16 @@ void VIOWriter::writeConsistency(const double& stamp, const VIOState& trueState,
             neesFile << "time, NEES, DoF, PoseNEES, AttitudeNEES\n";
         }
         neesFile << std::setprecision(20) << stamp << ", " << std::setprecision(6);
-        VIOState truePoseState = filter.stateEstimate();
-        truePoseState.sensor.pose = trueState.sensor.pose;
-        VIOState trueAttitudeState = filter.stateEstimate();
-        trueAttitudeState.sensor.pose.R = trueState.sensor.pose.R;
 
         const double fullNEES = filter.computeNEES(trueState);
 
-        const liepp::SE3d errorPose = trueState.sensor.pose * X.A.inverse();
-        const liepp::se3d poseEpsilon = liepp::SE3d::log(xi0.sensor.pose.inverse() * errorPose);
+        const gtsam::Pose3 errorPose = trueState.sensor.pose * X.A.inverse();
+        const gtsam::Pose3 relPose = xi0.sensor.pose.inverse() * errorPose;
+        const Eigen::Matrix<double, 6, 1> poseEpsilon = gtsam::Pose3::Logmap(relPose);
         const double poseNEES = poseEpsilon.transpose() * P.block<6, 6>(6, 6).inverse() * poseEpsilon;
 
-        const Eigen::Vector3d attEpsilon = liepp::SO3d::log(xi0.sensor.pose.R.inverse() * errorPose.R);
+        const Eigen::Vector3d attEpsilon = gtsam::Rot3::Logmap(
+            xi0.sensor.pose.rotation().inverse() * errorPose.rotation());
         const double attitudeNEES = attEpsilon.transpose() * P.block<3, 3>(6, 6).inverse() * attEpsilon;
 
         CSVLine line;
@@ -190,8 +188,8 @@ void VIOWriter::writeConsistency(const double& stamp, const VIOState& trueState,
                                    "Sigma2_rx, Sigma2_ry, Sigma2_rz, Sigma2_px, Sigma2_py, Sigma2_pz\n";
         }
         poseConsistencyFile << std::setprecision(20) << stamp << ", " << std::setprecision(6);
-        const liepp::SE3d errorPose = trueState.sensor.pose * X.A.inverse();
-        const liepp::se3d epsilon = liepp::SE3d::log(xi0.sensor.pose.inverse() * errorPose);
+        const gtsam::Pose3 errorPose = trueState.sensor.pose * X.A.inverse();
+        const Eigen::Matrix<double, 6, 1> epsilon = gtsam::Pose3::Logmap(xi0.sensor.pose.inverse() * errorPose);
         const Eigen::Vector<double, 6> sigmaPoseVector = P.diagonal().segment<6>(6);
 
         CSVLine line;
@@ -206,8 +204,8 @@ void VIOWriter::writeConsistency(const double& stamp, const VIOState& trueState,
                                      "Sigma2_rx, Sigma2_ry, Sigma2_rz, Sigma2_px, Sigma2_py, Sigma2_pz\n";
         }
         cameraConsistencyFile << std::setprecision(20) << stamp << ", " << std::setprecision(6);
-        const liepp::SE3d errorCamera = X.A * trueState.sensor.cameraOffset * X.B.inverse();
-        const liepp::se3d epsilon = liepp::SE3d::log(xi0.sensor.cameraOffset.inverse() * errorCamera);
+        const gtsam::Pose3 errorCamera = X.A * trueState.sensor.cameraOffset * X.B.inverse();
+        const Eigen::Matrix<double, 6, 1> epsilon = gtsam::Pose3::Logmap(xi0.sensor.cameraOffset.inverse() * errorCamera);
         const Eigen::Vector<double, 6> sigmaCameraVector = P.diagonal().segment<6>(15);
 
         CSVLine line;
@@ -223,7 +221,7 @@ void VIOWriter::writeConsistency(const double& stamp, const VIOState& trueState,
                    "Sigma2_gyr_x, Sigma2_gyr_y, Sigma2_gyr_z, Sigma2_acc_x, Sigma2_acc_y, Sigma2_acc_z\n";
         }
         biasConsistencyFile << std::setprecision(20) << stamp << ", " << std::setprecision(6);
-        const liepp::se3d epsilon = trueState.sensor.inputBias - X.beta - xi0.sensor.inputBias;
+        const Eigen::Matrix<double, 6, 1> epsilon = trueState.sensor.inputBias - X.beta - xi0.sensor.inputBias;
         const Eigen::Vector<double, 6> sigmaBiasVector = P.diagonal().segment<6>(0);
 
         CSVLine line;

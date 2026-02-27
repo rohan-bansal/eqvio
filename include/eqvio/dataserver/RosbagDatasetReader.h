@@ -42,7 +42,7 @@ class RosbagDatasetReader : public DatasetReaderBase {
         const std::string& imageTopic = "/cam0/image_raw");
 
     virtual std::unique_ptr<StampedImage> nextImage() override;
-    virtual std::unique_ptr<IMUVelocity> nextIMU() override;
-    virtual std::vector<StampedPose> groundtruth() override{return {};};
+    virtual std::unique_ptr<gtsam::IMUVelocity> nextIMU() override;
+    virtual std::vector<gtsam::StampedPose> groundtruth() override{return {};};
     virtual void readCamera(const std::string& cameraFileName) override;
 };

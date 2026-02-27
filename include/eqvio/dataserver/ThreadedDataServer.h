@@ -45,7 +45,7 @@ class ThreadedDataServer : public DataServerBase {
     bool IMUDataFinished = false;   ///< A flag that is false so long more IMU data remains to be read.
     bool imageDataFinished = false; ///< A flag that is false so long more image data remains to be read.
 
-    std::queue<IMUVelocity> IMUQueue;    ///< The buffer of IMU data.
+    std::queue<gtsam::IMUVelocity> IMUQueue;    ///< The buffer of IMU data.
     std::queue<StampedImage> imageQueue; ///< The buffer of image data.
 
     /** @brief Return true if the queues are at their maximum size or the data is finished.*/
@@ -70,6 +70,6 @@ class ThreadedDataServer : public DataServerBase {
 
     virtual MeasurementType nextMeasurementType() const override;
     virtual StampedImage getImage() override;
-    virtual IMUVelocity getIMU() override;
+    virtual gtsam::IMUVelocity getIMU() override;
     virtual double nextTime() const override;
 };
