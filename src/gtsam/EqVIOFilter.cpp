@@ -31,7 +31,6 @@
 #include "eqvio/gtsam/GTSAMVIOAdapters.h"
 #include "eqvio/VIOFilter.h"
 #include "eqvio/VIOFilterSettings.h"
-#include "eqvio/mathematical/EqFMatrices.h"
 
 namespace {
 
@@ -330,17 +329,72 @@ void EqVIOFilter::augmentLandmarkStates(const std::vector<int>& newIds,
 
 void EqVIOFilter::integrateObserverState(const gtsam::IMUVelocity& imuVelocity,
                                          const double& dt, bool discreteLift) {
-  gtsam::VIOGroup liftedVelocity;
-  const VIOState stateLegacy = eqvio_gtsam::ToEqvio(stateEstimateGtsam());
-  const IMUVelocity imuLegacy = eqvio_gtsam::ToEqvio(imuVelocity);
-  if (discreteLift) {
-    liftedVelocity = eqvio_gtsam::ToGtsam(
-        liftVelocityDiscrete(stateLegacy, imuLegacy, dt));
-  } else {
-    liftedVelocity = eqvio_gtsam::ToGtsam(
-        VIOExp(dt * liftVelocity(stateLegacy, imuLegacy)));
+  predict(imuVelocity, dt, discreteLift);
+}
+
+void EqVIOFilter::predict(const gtsam::IMUVelocity& imuVelocity,
+                          const double& dt, bool discreteLift) {
+  const Eigen::MatrixXd A =
+      Eigen::MatrixXd::Zero(filterState_.xi0.dim(), filterState_.xi0.dim());
+  const Eigen::MatrixXd Qc =
+      Eigen::MatrixXd::Zero(filterState_.xi0.dim(), filterState_.xi0.dim());
+  predictWithJacobian(imuVelocity, dt, discreteLift, A, Qc);
+}
+
+void EqVIOFilter::predictWithJacobian(const gtsam::IMUVelocity& imuVelocity,
+                                      const double& dt, bool discreteLift,
+                                      const Eigen::MatrixXd& A,
+                                      const Eigen::MatrixXd& Qc) {
+  auto liftFunctor = [imuVelocity, dt,
+                      discreteLift](const gtsam::VIOState& xi) -> gtsam::Vector {
+    if (discreteLift) {
+      return (gtsam::VIOGroup::Logmap(
+                  gtsam::liftVelocityDiscrete(xi, imuVelocity, dt)) /
+              dt)
+          .eval();
+    }
+    return gtsam::liftVelocity(xi, imuVelocity);
+  };
+
+  Base::template predictWithJacobian<1>(liftFunctor, A, Qc, dt);
+  syncFromBase();
+}
+
+void EqVIOFilter::update(const gtsam::VisionMeasurement& measurement,
+                         const Eigen::MatrixXd& outputGainMatrix,
+                         bool useEquivariantOutput, bool discreteCorrection) {
+  const gtsam::VisionMeasurement estimatedMeasurement =
+      gtsam::measureSystemState(stateEstimateGtsam(), measurement.camera);
+  const gtsam::Vector yTilde = ComputeMeasurementResidualVector(
+      measurement, estimatedMeasurement, "EqVIOFilter::update");
+  const Eigen::MatrixXd Ct = filterState_.coordinateSuite->outputMatrixC(
+      filterState_.xi0, filterState_.X, measurement, useEquivariantOutput);
+  const Eigen::MatrixXd SInv =
+      (Ct * filterState_.Sigma * Ct.transpose() + outputGainMatrix).inverse();
+  const Eigen::MatrixXd K = filterState_.Sigma * Ct.transpose() * SInv;
+  const Eigen::VectorXd Gamma = K * yTilde;
+
+  if (DebugQScaleEnabled()) {
+    std::cerr << "[EqVIOFilter] update_stats t=" << measurement.stamp
+              << " meas_n=" << measurement.n()
+              << " ||yTilde||=" << yTilde.norm()
+              << " ||Gamma||=" << Gamma.norm()
+              << " max|Gamma|=" << Gamma.cwiseAbs().maxCoeff() << std::endl;
   }
-  filterState_.X = filterState_.X * liftedVelocity;
+
+  gtsam::VIOGroup delta;
+  if (discreteCorrection) {
+    delta = filterState_.coordinateSuite->liftInnovationDiscrete(
+        Gamma, filterState_.xi0);
+  } else {
+    const gtsam::Vector liftedInnovation =
+        filterState_.coordinateSuite->liftInnovation(Gamma, filterState_.xi0);
+    delta = gtsam::VIOGroup::Expmap(liftedInnovation);
+  }
+
+  setGroupEstimateAndSyncState(delta * filterState_.X);
+  setErrorCovariance(filterState_.Sigma - K * Ct * filterState_.Sigma);
+  syncFromBase();
 }
 
 void EqVIOFilter::integrateRiccatiStateFast(
@@ -419,6 +473,7 @@ bool EqVIOFilter::integrateUpToTime(const double& newTime) {
           eqvio_gtsam::ToGtsam(accumulatedVelocity), accumulatedTime,
           settings->constructInputGainMatrix(),
           settings->constructStateGainMatrix(filterState_.xi0.n()));
+      setErrorCovariance(filterState_.Sigma);
     }
   }
 
@@ -432,19 +487,29 @@ bool EqVIOFilter::integrateUpToTime(const double& newTime) {
 
     const gtsam::IMUVelocity imuVelocity = eqvio_gtsam::ToGtsam(velocityBuffer_.at(i));
 
-    if (!settings->fastRiccati) {
-      if (settings->useDiscreteStateMatrix) {
-        integrateRiccatiStateDiscrete(
-            imuVelocity, dt, settings->constructInputGainMatrix(),
-            settings->constructStateGainMatrix(filterState_.xi0.n()));
-      } else {
-        integrateRiccatiStateAccurate(
-            imuVelocity, dt, settings->constructInputGainMatrix(),
-            settings->constructStateGainMatrix(filterState_.xi0.n()));
-      }
+    if (settings->fastRiccati) {
+      integrateObserverState(imuVelocity, dt, settings->useDiscreteVelocityLift);
+      continue;
     }
 
-    integrateObserverState(imuVelocity, dt, settings->useDiscreteVelocityLift);
+    const Eigen::MatrixXd A =
+        settings->useDiscreteStateMatrix
+            ? (filterState_.coordinateSuite->stateMatrixADiscrete(
+                   filterState_.X, filterState_.xi0, imuVelocity, dt) -
+               Eigen::MatrixXd::Identity(filterState_.xi0.dim(),
+                                         filterState_.xi0.dim())) /
+                  dt
+            : filterState_.coordinateSuite->stateMatrixA(filterState_.X,
+                                                         filterState_.xi0,
+                                                         imuVelocity);
+    const Eigen::MatrixXd Bt = filterState_.coordinateSuite->inputMatrixB(
+        filterState_.X, filterState_.xi0);
+    const Eigen::MatrixXd Qc =
+        Bt * settings->constructInputGainMatrix() * Bt.transpose() +
+        settings->constructStateGainMatrix(filterState_.xi0.n());
+
+    predictWithJacobian(imuVelocity, dt, settings->useDiscreteVelocityLift, A,
+                        Qc);
   }
 
   filterState_.currentTime = newTime;
@@ -459,7 +524,7 @@ bool EqVIOFilter::integrateUpToTime(const double& newTime) {
     velocityBuffer_.erase(velocityBuffer_.begin(), it);
   }
 
-  syncBase(false);
+  syncFromBase();
   return true;
 }
 
@@ -504,75 +569,14 @@ void EqVIOFilter::performVisionUpdate(
     const gtsam::VisionMeasurement& measurement,
     const Eigen::MatrixXd& outputGainMatrix, bool useEquivariantOutput,
     bool discreteCorrection) {
+  (void)discreteCorrection;
   if (measurement.camCoordinates.empty()) return;
   ValidateGroupStateAlignment(filterState_.X, filterState_.xi0,
                               "EqVIOFilter::performVisionUpdate");
   ValidateMeasurementAlignment(filterState_.X, measurement,
                                "EqVIOFilter::performVisionUpdate");
-
-  const gtsam::VisionMeasurement estimatedMeasurement =
-      gtsam::measureSystemState(stateEstimateGtsam(), measurement.camera);
-  const gtsam::Vector yTilde = ComputeMeasurementResidualVector(
-      measurement, estimatedMeasurement, "EqVIOFilter::performVisionUpdate");
-  const Eigen::MatrixXd Ct = filterState_.coordinateSuite->outputMatrixC(
-      filterState_.xi0, filterState_.X, measurement, useEquivariantOutput);
-  const Eigen::MatrixXd SInv =
-      (Ct * filterState_.Sigma * Ct.transpose() + outputGainMatrix).inverse();
-  const Eigen::MatrixXd K = filterState_.Sigma * Ct.transpose() * SInv;
-  const Eigen::VectorXd Gamma = K * yTilde;
-
-  if (DebugQScaleEnabled()) {
-    std::cerr << "[EqVIOFilter] update_stats t=" << measurement.stamp
-              << " meas_n=" << measurement.n()
-              << " ||yTilde||=" << yTilde.norm()
-              << " ||Gamma||=" << Gamma.norm()
-              << " max|Gamma|=" << Gamma.cwiseAbs().maxCoeff() << std::endl;
-  }
-
-  gtsam::Vector liftedInnovation;
-  if (!discreteCorrection) {
-    liftedInnovation =
-        filterState_.coordinateSuite->liftInnovation(Gamma, filterState_.xi0);
-    if (DebugQScaleEnabled()) {
-      std::cerr << "[EqVIOFilter] lift_stats t=" << measurement.stamp
-                << " ||lift||=" << liftedInnovation.norm()
-                << " max|lift|=" << liftedInnovation.cwiseAbs().maxCoeff()
-                << std::endl;
-    }
-  }
-
-  gtsam::VIOGroup delta;
-  if (discreteCorrection) {
-    delta = filterState_.coordinateSuite->liftInnovationDiscrete(Gamma, filterState_.xi0);
-  } else {
-    delta = gtsam::VIOGroup::Expmap(liftedInnovation);
-  }
-
-  if (DebugQScaleEnabled()) {
-    const VIOState xi0Legacy = eqvio_gtsam::ToEqvio(filterState_.xi0);
-    const EqFCoordinateSuite* legacySuite = getCoordinates(settings->coordinateChoice);
-    if (legacySuite) {
-      const Eigen::VectorXd GammaLegacy = Gamma;
-      const VIOGroup deltaLegacy =
-          discreteCorrection
-              ? legacySuite->liftInnovationDiscrete(GammaLegacy, xi0Legacy)
-              : VIOExp(legacySuite->liftInnovation(GammaLegacy, xi0Legacy));
-      const VIOGroup deltaGtsamLegacy = eqvio_gtsam::ToEqvio(delta);
-
-      double maxScaleDiff = 0.0;
-      for (size_t i = 0; i < deltaLegacy.Q.size() && i < deltaGtsamLegacy.Q.size(); ++i) {
-        maxScaleDiff = std::max(maxScaleDiff,
-                                std::abs(deltaLegacy.Q[i].a - deltaGtsamLegacy.Q[i].a));
-      }
-      std::cerr << "[EqVIOFilter] delta_compare t=" << measurement.stamp
-                << " max_scale_diff=" << maxScaleDiff
-                << " legacy_n=" << deltaLegacy.Q.size()
-                << " gtsam_n=" << deltaGtsamLegacy.Q.size() << std::endl;
-    }
-  }
-
-  filterState_.X = delta * filterState_.X;
-  filterState_.Sigma = filterState_.Sigma - K * Ct * filterState_.Sigma;
+  update(measurement, outputGainMatrix, useEquivariantOutput,
+         discreteCorrection);
 }
 
 VisionMeasurement EqVIOFilter::getFeaturePredictions(const GIFT::GICameraPtr& camPtr,
@@ -839,4 +843,9 @@ CSVLine& operator<<(CSVLine& line, const EqVIOFilter& filter) {
   const VIOState xi0 = eqvio_gtsam::ToEqvio(filter.filterState_.xi0);
   const VIOGroup X = eqvio_gtsam::ToEqvio(filter.filterState_.X);
   return line << xi0 << X << filter.filterState_.Sigma;
+}
+
+void EqVIOFilter::syncFromBase() {
+  filterState_.X = groupEstimate();
+  filterState_.Sigma = errorCovariance();
 }

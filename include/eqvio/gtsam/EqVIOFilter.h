@@ -103,6 +103,15 @@ class EqVIOFilter
 
   void integrateObserverState(const gtsam::IMUVelocity& imuVelocity,
                               const double& dt, bool discreteLift);
+  void predict(const gtsam::IMUVelocity& imuVelocity, const double& dt,
+               bool discreteLift);
+  void predictWithJacobian(const gtsam::IMUVelocity& imuVelocity,
+                           const double& dt, bool discreteLift,
+                           const Eigen::MatrixXd& A,
+                           const Eigen::MatrixXd& Qc);
+  void update(const gtsam::VisionMeasurement& measurement,
+              const Eigen::MatrixXd& outputGainMatrix,
+              bool useEquivariantOutput, bool discreteCorrection);
   void integrateRiccatiStateFast(const gtsam::IMUVelocity& imuVelocity,
                                  const double& dt,
                                  const Eigen::Matrix<double, IMUVelocity::CompDim,
@@ -134,6 +143,8 @@ class EqVIOFilter
   Eigen::Matrix2d getOutputCovById(
       int id, const gtsam::Point2& y,
       const std::shared_ptr<const gtsam::VIOCameraModel>& camera) const;
+
+  void syncFromBase();
 };
 
 CSVLine& operator<<(CSVLine& line, const EqVIOFilter& filter);
