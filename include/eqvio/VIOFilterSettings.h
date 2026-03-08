@@ -45,6 +45,24 @@ static CoordinateChoice coordinateSelection(const YAML::Node& ccNode) {
         throw std::runtime_error("Invalid coordinate choice. Valid choices are Euclidean, InvDepth, Normal.");
 }
 
+enum class FilterBackend { Legacy, Gtsam };
+
+/** @brief Choose the EqVIO filter backend from a YAML node.
+ *
+ * @param backendNode The YAML node with backend selection.
+ */
+static FilterBackend backendSelection(const YAML::Node& backendNode) {
+    std::string choice = "legacy";
+    safeConfig(backendNode, "settings:filterBackend", choice);
+
+    if (choice == "legacy")
+        return FilterBackend::Legacy;
+    else if (choice == "gtsam")
+        return FilterBackend::Gtsam;
+    else
+        throw std::runtime_error("Invalid filter backend. Valid choices are legacy, gtsam.");
+}
+
 /** @brief The settings of the EqF for VIO.
  *
  * This includes settings for:
@@ -96,6 +114,7 @@ struct VIOFilter::Settings {
     bool removeLostLandmarks =
         true; ///< If true, remove landmarks from the state whenever they are lost by feature tracking.
     CoordinateChoice coordinateChoice = CoordinateChoice::Euclidean; ///< The local coordinate chart choice.
+    FilterBackend filterBackend = FilterBackend::Legacy; ///< Runtime filter backend selection.
     liepp::SE3d cameraOffset = liepp::SE3d::Identity(); ///< The initial estimate of the camera w.r.t. the IMU.
 
     Settings() = default;
@@ -167,6 +186,7 @@ inline VIOFilter::Settings::Settings(const YAML::Node& configNode) {
     safeConfig(configNode, "settings:removeLostLandmarks", removeLostLandmarks);
 
     coordinateChoice = coordinateSelection(configNode);
+    filterBackend = backendSelection(configNode);
 
     // Configure initial settings
     safeConfig(configNode, "initialValue:sceneDepth", initialSceneDepth);

@@ -11,6 +11,7 @@ option( EQVIO_BUILD_VISUALISATION "Build Visualisation Tool" ON)
 option( EQVIO_BUILD_ROSBAG "Build EqVIO with rosbag reading enabled" OFF)
 option( EQVIO_SUPPORT_CONCEPTS "Build EqVIO using c++20 concepts" ON)
 option( EXTRA_WARNINGS "Enable extra warnings from gcc" ON)
+option( EQVIO_ENABLE_GTSAM_BACKEND "Build EqVIO with the GTSAM EqVIOFilter backend" ON)
 
 if(EQVIO_SUPPORT_CONCEPTS OR (${CMAKE_CXX_STANDARD} EQUAL 20))
     message("Adding the flag -fconcepts")
@@ -20,6 +21,7 @@ endif()
 add_compile_definitions(EQVIO_BUILD_VISUALISATION=$<BOOL:${EQVIO_BUILD_VISUALISATION}>)
 add_compile_definitions(EQVIO_BUILD_ROSBAG=$<BOOL:${EQVIO_BUILD_ROSBAG}>)
 add_compile_definitions(EQVIO_SUPPORT_CONCEPTS=$<BOOL:${EQVIO_SUPPORT_CONCEPTS}>)
+add_compile_definitions(EQVIO_ENABLE_GTSAM_BACKEND=$<BOOL:${EQVIO_ENABLE_GTSAM_BACKEND}>)
 
 option( EQVIO_USE_MARCH_NATIVE "Use the flag -march=native" OFF)
 if (EQVIO_USE_MARCH_NATIVE AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
@@ -75,6 +77,9 @@ endif()
 find_package(Eigen3 3 REQUIRED)
 find_package(OpenCV REQUIRED)
 find_package(yaml-cpp REQUIRED)
+if (EQVIO_ENABLE_GTSAM_BACKEND)
+    find_package(GTSAM CONFIG REQUIRED)
+endif()
 
 
 # Add GIFT
@@ -183,6 +188,17 @@ set(EQVIO_SOURCE_FILES
     src/VIOWriter.cpp
 )
 
+if (EQVIO_ENABLE_GTSAM_BACKEND)
+    list(APPEND EQVIO_HEADER_FILES
+        include/eqvio/gtsam/GTSAMVIOAdapters.h
+        include/eqvio/gtsam/EqVIOFilter.h
+    )
+    list(APPEND EQVIO_SOURCE_FILES
+        src/gtsam/GTSAMVIOAdapters.cpp
+        src/gtsam/EqVIOFilter.cpp
+    )
+endif()
+
 # Try to add rosbag
 if (EQVIO_BUILD_ROSBAG)
     find_package(rosbag REQUIRED)
@@ -236,6 +252,44 @@ target_link_libraries(eqvio_lib
     ${rosbag_LIBRARIES}
     ${cv_bridge_LIBRARIES}
 )
+
+if (EQVIO_ENABLE_GTSAM_BACKEND)
+    target_link_libraries(eqvio_lib gtsam)
+
+    if (TARGET gtsam_unstable)
+        target_link_libraries(eqvio_lib gtsam_unstable)
+    else()
+        set(EQVIO_GTSAM_UNSTABLE_LIB "")
+        foreach(_cand
+            "${GTSAM_DIR}/gtsam_unstable/libgtsam_unstableRelWithDebInfo.so"
+            "${GTSAM_DIR}/gtsam_unstable/libgtsam_unstableRelease.so"
+            "${GTSAM_DIR}/gtsam_unstable/libgtsam_unstableDebug.so"
+            "${GTSAM_DIR}/gtsam_unstable/libgtsam_unstable.so")
+            if (EXISTS "${_cand}")
+                set(EQVIO_GTSAM_UNSTABLE_LIB "${_cand}")
+                break()
+            endif()
+        endforeach()
+        if (NOT EQVIO_GTSAM_UNSTABLE_LIB)
+            find_library(EQVIO_GTSAM_UNSTABLE_LIB
+                NAMES
+                    gtsam_unstableRelWithDebInfo
+                    gtsam_unstableRelease
+                    gtsam_unstableDebug
+                    gtsam_unstable
+                HINTS
+                    ${GTSAM_DIR}/gtsam_unstable
+                    ${GTSAM_DIR}
+            )
+        endif()
+        if (NOT EQVIO_GTSAM_UNSTABLE_LIB)
+            message(FATAL_ERROR
+                "EQVIO_ENABLE_GTSAM_BACKEND=ON requires gtsam_unstable. "
+                "Could not locate libgtsam_unstable via GTSAM_DIR=${GTSAM_DIR}.")
+        endif()
+        target_link_libraries(eqvio_lib ${EQVIO_GTSAM_UNSTABLE_LIB})
+    endif()
+endif()
 
 if (${CMAKE_COMPILER_IS_GNUCC} AND ${CMAKE_CXX_COMPILER_VERSION} LESS 9.0)
     message("GCC version is less than 9. Manually linking std::filesystem.")

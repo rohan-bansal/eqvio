@@ -16,6 +16,8 @@
 */
 
 #include <numeric>
+#include <cstdlib>
+#include <iostream>
 
 #include "opencv2/imgproc.hpp"
 
@@ -23,6 +25,15 @@
 #include "eqvio/mathematical/VIO_eqf.h"
 
 #include "eigen3/unsupported/Eigen/MatrixFunctions"
+
+namespace {
+
+bool DebugQScaleEnabled() {
+    const char* env = std::getenv("EQVIO_DEBUG_QSCALE");
+    return env && env[0] != '\0' && env[0] != '0';
+}
+
+} // namespace
 
 void removeRows(Eigen::MatrixXd& mat, int startRow, int numRows) {
     int rows = mat.rows();
@@ -117,6 +128,13 @@ void VIO_eqf::performVisionUpdate(
     const auto& K = Sigma * Ct.transpose() * SInv;
 
     const Eigen::VectorXd Gamma = K * yTilde;
+    if (DebugQScaleEnabled()) {
+        std::cerr << "[LegacyFilter] update_stats t=" << measurement.stamp
+                  << " meas_n=" << measurement.camCoordinates.size()
+                  << " ||yTilde||=" << yTilde.norm()
+                  << " ||Gamma||=" << Gamma.norm()
+                  << " max|Gamma|=" << Gamma.cwiseAbs().maxCoeff() << std::endl;
+    }
     assert(!Gamma.hasNaN());
 
     VIOGroup Delta;

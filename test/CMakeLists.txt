@@ -30,6 +30,15 @@ set(TESTS_LIST
     test_FilterStatistics
 )
 
+if(EQVIO_ENABLE_GTSAM_BACKEND)
+    list(APPEND TESTS_LIST
+        test_EqVIOFilter_InitAndPropagation
+        test_EqVIOFilter_VisionUpdate
+        test_EqVIOFilter_DynamicLandmarks
+        test_EqVIOFilter_ParityShortSequence
+    )
+endif()
+
 set(TEST_REPS 25)
 set(NEAR_ZERO 1e-12)
 

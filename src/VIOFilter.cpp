@@ -16,6 +16,9 @@
 */
 
 #include <numeric>
+#include <cstdlib>
+#include <limits>
+#include <iostream>
 
 #include "eigen3/Eigen/QR"
 
@@ -27,6 +30,40 @@
 using namespace Eigen;
 using namespace std;
 using namespace liepp;
+
+namespace {
+
+bool DebugQScaleEnabled() {
+    const char* env = std::getenv("EQVIO_DEBUG_QSCALE");
+    return env && env[0] != '\0' && env[0] != '0';
+}
+
+void PrintQScaleStats(const VIOGroup& X, const double stamp, const std::string& where) {
+    if (!DebugQScaleEnabled()) return;
+
+    if (X.Q.empty()) {
+        std::cerr << "[LegacyFilter] " << where << " t=" << stamp << " n=0" << std::endl;
+        return;
+    }
+
+    double minA = std::numeric_limits<double>::infinity();
+    double maxA = 0.0;
+    int minId = -1;
+    for (size_t i = 0; i < X.Q.size(); ++i) {
+        const double a = X.Q[i].a;
+        if (a < minA) {
+            minA = a;
+            minId = X.id.empty() ? static_cast<int>(i) : X.id[i];
+        }
+        if (a > maxA) maxA = a;
+    }
+
+    std::cerr << "[LegacyFilter] " << where << " t=" << stamp << " n=" << X.Q.size()
+              << " min_scale=" << minA << " min_id=" << minId
+              << " max_scale=" << maxA << std::endl;
+}
+
+} // namespace
 
 VIOFilter::VIOFilter(const VIOFilter::Settings& settings) {
     this->settings = make_unique<VIOFilter::Settings>(settings);
@@ -200,6 +237,8 @@ void VIOFilter::processVisionData(const VisionMeasurement& measurement) {
     loopTimer.endTiming("propagation");
 
     loopTimer.startTiming("preprocessing");
+    PrintQScaleStats(filterState.X, measurement.stamp, "before_preprocess");
+
     if (settings->removeLostLandmarks) {
         removeOldLandmarks(measurement.getIds());
         assert(measurement.camCoordinates.size() >= filterState.X.id.size());
@@ -232,7 +271,9 @@ void VIOFilter::processVisionData(const VisionMeasurement& measurement) {
         matchedMeasurement, settings->constructOutputGainMatrix(matchedMeasurement.camCoordinates.size()),
         settings->useEquivariantOutput, settings->useDiscreteInnovationLift);
 
+    PrintQScaleStats(filterState.X, measurement.stamp, "after_update");
     filterState.removeInvalidLandmarks();
+    PrintQScaleStats(filterState.X, measurement.stamp, "after_remove_invalid");
     loopTimer.endTiming("correction");
 
     assert(!filterState.Sigma.hasNaN());

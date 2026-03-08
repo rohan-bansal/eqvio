@@ -18,6 +18,9 @@
 #include "eqvio/LoopTimer.h"
 #include "eqvio/VIOFilter.h"
 #include "eqvio/VIOFilterSettings.h"
+#if EQVIO_ENABLE_GTSAM_BACKEND
+#include "eqvio/gtsam/EqVIOFilter.h"
+#endif
 #include "eqvio/VIOSimulator.h"
 #include "eqvio/VIOWriter.h"
 #include "eqvio/dataserver/dataservers.h"
@@ -35,6 +38,7 @@
 #include <iomanip>
 #include <iostream>
 #include <thread>
+#include <memory>
 
 #include "argparse/argparse.hpp"
 
@@ -147,7 +151,81 @@ int main(int argc, char const* argv[]) {
     }
     std::cout << "The camera extrinsics (pose of the camera w.r.t. the IMU) are:\n"
               << filterSettings.cameraOffset.asMatrix() << std::endl;
-    VIOFilter filter(filterSettings);
+    std::unique_ptr<VIOFilter> legacyFilter;
+#if EQVIO_ENABLE_GTSAM_BACKEND
+    std::unique_ptr<EqVIOFilter> gtsamFilter;
+#endif
+
+    const bool useGtsamBackend = filterSettings.filterBackend == FilterBackend::Gtsam;
+    if (useGtsamBackend) {
+#if EQVIO_ENABLE_GTSAM_BACKEND
+        if (filterSettings.coordinateChoice != CoordinateChoice::InvDepth) {
+            throw std::runtime_error(
+                "filterBackend=gtsam currently requires coordinateChoice=InvDepth.");
+        }
+        gtsamFilter = std::make_unique<EqVIOFilter>(filterSettings);
+#else
+        throw std::runtime_error(
+            "Config requested filterBackend=gtsam but this build does not enable the GTSAM backend.");
+#endif
+    } else {
+        legacyFilter = std::make_unique<VIOFilter>(filterSettings);
+    }
+
+    auto processVisionData = [&](const VisionMeasurement& meas) {
+        if (legacyFilter) {
+            legacyFilter->processVisionData(meas);
+        }
+#if EQVIO_ENABLE_GTSAM_BACKEND
+        else {
+            gtsamFilter->processVisionData(meas);
+        }
+#endif
+    };
+
+    auto processIMUData = [&](const IMUVelocity& imu) {
+        if (legacyFilter) {
+            legacyFilter->processIMUData(imu);
+        }
+#if EQVIO_ENABLE_GTSAM_BACKEND
+        else {
+            gtsamFilter->processIMUData(imu);
+        }
+#endif
+    };
+
+    auto getFeaturePredictions = [&](const GIFT::GICameraPtr& camera, const double stamp) {
+        if (legacyFilter) {
+            return legacyFilter->getFeaturePredictions(camera, stamp);
+        }
+#if EQVIO_ENABLE_GTSAM_BACKEND
+        return gtsamFilter->getFeaturePredictions(camera, stamp);
+#else
+        return VisionMeasurement();
+#endif
+    };
+
+    auto getStateEstimate = [&]() {
+        if (legacyFilter) {
+            return legacyFilter->stateEstimate();
+        }
+#if EQVIO_ENABLE_GTSAM_BACKEND
+        return gtsamFilter->stateEstimate();
+#else
+        return VIOState();
+#endif
+    };
+
+    auto getFilterTime = [&]() {
+        if (legacyFilter) {
+            return legacyFilter->getTime();
+        }
+#if EQVIO_ENABLE_GTSAM_BACKEND
+        return gtsamFilter->getTime();
+#else
+        return -1.0;
+#endif
+    };
 
     // Initialise the feature tracker
     GIFT::PointFeatureTracker featureTracker = GIFT::PointFeatureTracker(dataServer->camera());
@@ -203,7 +281,7 @@ int main(int argc, char const* argv[]) {
                 }
                 loopTimer.startTiming("features");
                 const VisionMeasurement& featurePrediction =
-                    filter.getFeaturePredictions(dataServer->camera(), imageData.stamp);
+                    getFeaturePredictions(dataServer->camera(), imageData.stamp);
                 featureTracker.processImage(imageData.image, featurePrediction.ocvCoordinates());
                 measData = convertGIFTFeatures(featureTracker.outputFeatures(), imageData.stamp);
                 measData.cameraPtr = dataServer->camera();
@@ -211,7 +289,7 @@ int main(int argc, char const* argv[]) {
             }
 
             loopTimer.startTiming("total vision update");
-            filter.processVisionData(measData);
+            processVisionData(measData);
             loopTimer.endTiming("total vision update");
             loopTimer.endTiming("total");
             ++visionDataCounter;
@@ -222,9 +300,9 @@ int main(int argc, char const* argv[]) {
 
             // Output filter data
             loopTimer.startTiming("write output");
-            VIOState estimatedState = filter.stateEstimate();
+            VIOState estimatedState = getStateEstimate();
             if (writeStateFlag) {
-                vioWriter.writeStates(filter.getTime(), estimatedState);
+                vioWriter.writeStates(getFilterTime(), estimatedState);
                 vioWriter.writeFeatures(measData);
             }
 
@@ -235,7 +313,7 @@ int main(int argc, char const* argv[]) {
 
             // Optionally visualise the filter data
             if (displayFlag) {
-                visualiser.updateMapDisplay(estimatedState, filter.getTime());
+                visualiser.updateMapDisplay(estimatedState, getFilterTime());
             }
 
             // Limit the loop rate
@@ -259,11 +337,11 @@ int main(int argc, char const* argv[]) {
                 continue;
             }
 
-            filter.processIMUData(imuData);
+            processIMUData(imuData);
             ++imuDataCounter;
         }
 
-        if (stopTime > 0 && filter.getTime() > stopTime) {
+        if (stopTime > 0 && getFilterTime() > stopTime) {
             break;
         }
     }
