@@ -19,9 +19,8 @@
 
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/geometry/Rot3.h>
-#include <gtsam_unstable/navigation/VIOCommon.h>
-#include <gtsam_unstable/navigation/VIOGroup.h>
-#include <gtsam_unstable/navigation/VIOState.h>
+#include <gtsam_unstable/navigation/EqVIOCommon.h>
+#include <gtsam_unstable/navigation/EqVIOState.h>
 
 #include "GIFT/camera/camera.h"
 #include "eqvio/mathematical/IMUVelocity.h"
@@ -70,4 +69,3 @@ gtsam::VIOGroup ToGtsam(const VIOGroup& X);
 VIOGroup ToEqvio(const gtsam::VIOGroup& X);
 
 }  // namespace eqvio_gtsam
-

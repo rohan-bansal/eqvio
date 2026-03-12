@@ -23,7 +23,7 @@
 
 #include <gtsam/navigation/EquivariantFilter.h>
 #include <gtsam_unstable/navigation/VIOEqFMatrices.h>
-#include <gtsam_unstable/navigation/VIOSymmetry.h>
+#include <gtsam_unstable/navigation/EqVIOSymmetry.h>
 
 #include "eqvio/VIOFilter.h"
 #include "eqvio/csv/CSVReader.h"
@@ -45,7 +45,7 @@ class EqVIOFilter
     const gtsam::EqFCoordinateSuite* coordinateSuite =
         &gtsam::EqFCoordinateSuite_invdepth;
     gtsam::VIOState xi0;
-    gtsam::VIOGroup X = gtsam::VIOGroup::Identity();
+    gtsam::VIOGroup X = gtsam::makeVIOGroupIdentity();
     Eigen::MatrixXd Sigma = Eigen::MatrixXd::Identity(
         gtsam::VIOSensorState::CompDim, gtsam::VIOSensorState::CompDim);
     double currentTime = -1.0;

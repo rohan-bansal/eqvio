@@ -17,9 +17,18 @@
 
 #include "eqvio/gtsam/GTSAMVIOAdapters.h"
 
+#include <cmath>
 #include <stdexcept>
 
 namespace eqvio_gtsam {
+
+namespace {
+
+double SOT3Scale(const gtsam::SOT3& Q) { return std::exp(Q.second); }
+
+const gtsam::SO3& SOT3Rotation(const gtsam::SOT3& Q) { return Q.first; }
+
+}  // namespace
 
 GiftCameraAdapter::GiftCameraAdapter(const GIFT::GICameraPtr& camera)
     : camera_(camera) {
@@ -54,11 +63,11 @@ liepp::SE3d Pose3ToLiepp(const gtsam::Pose3& P) {
 }
 
 gtsam::SOT3 LieppToSOT3(const liepp::SOT3d& Q) {
-  return gtsam::SOT3(gtsam::SO3(Q.R.asMatrix()), Q.a);
+  return gtsam::SOT3(gtsam::SO3(Q.R.asMatrix()), std::log(Q.a));
 }
 
 liepp::SOT3d SOT3ToLiepp(const gtsam::SOT3& Q) {
-  return liepp::SOT3d(liepp::SO3d(Q.rotation().matrix()), Q.scalar());
+  return liepp::SOT3d(liepp::SO3d(SOT3Rotation(Q).matrix()), SOT3Scale(Q));
 }
 
 gtsam::IMUVelocity ToGtsam(const IMUVelocity& imu) {
@@ -146,7 +155,7 @@ VIOState ToEqvio(const gtsam::VIOState& xi) {
 }
 
 gtsam::VIOGroup ToGtsam(const VIOGroup& X) {
-  gtsam::VIOGroup::SE23::Matrix3K x;
+  gtsam::VIOSE23::Matrix3K x;
   x.col(0) = X.A.x;
   x.col(1) = X.w;
 
@@ -156,26 +165,26 @@ gtsam::VIOGroup ToGtsam(const VIOGroup& X) {
     q.emplace_back(LieppToSOT3(Qi));
   }
 
-  return gtsam::VIOGroup(
-      gtsam::VIOGroup::SE23(gtsam::Rot3(X.A.R.asMatrix()), x), X.beta,
-      LieppToPose3(X.B), gtsam::VIOGroup::LandmarkGroup(q), X.id);
+  return gtsam::makeVIOGroup(gtsam::VIOSE23(gtsam::Rot3(X.A.R.asMatrix()), x),
+                             X.beta, LieppToPose3(X.B),
+                             gtsam::VIOLandmarkGroup(q));
 }
 
 VIOGroup ToEqvio(const gtsam::VIOGroup& X) {
   VIOGroup out;
-  out.beta = X.beta();
-  out.A = liepp::SE3d(liepp::SO3d(X.A().rotation().matrix()), X.A().x(0));
-  out.w = X.A().x(1);
-  out.B = Pose3ToLiepp(X.B());
-  out.id = X.ids();
+  out.beta = gtsam::groupBeta(X);
+  out.A = liepp::SE3d(liepp::SO3d(gtsam::groupA(X).rotation().matrix()),
+                      gtsam::groupA(X).x(0));
+  out.w = gtsam::groupA(X).x(1);
+  out.B = Pose3ToLiepp(gtsam::groupB(X));
+  out.id.clear();
 
-  out.Q.resize(X.Q().size());
-  for (size_t i = 0; i < X.Q().size(); ++i) {
-    out.Q[i] = SOT3ToLiepp(X.Q()[i]);
+  out.Q.resize(gtsam::groupQ(X).size());
+  for (size_t i = 0; i < gtsam::groupQ(X).size(); ++i) {
+    out.Q[i] = SOT3ToLiepp(gtsam::groupQ(X)[i]);
   }
 
   return out;
 }
 
 }  // namespace eqvio_gtsam
-
