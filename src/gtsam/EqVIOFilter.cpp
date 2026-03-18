@@ -18,19 +18,20 @@
 #include "eqvio/gtsam/EqVIOFilter.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstdlib>
+#include <iostream>
+#include <limits>
 #include <numeric>
 #include <set>
-#include <string>
 #include <stdexcept>
-#include <limits>
-#include <iostream>
+#include <string>
 
 #include "eigen3/unsupported/Eigen/MatrixFunctions"
-#include "eqvio/gtsam/GTSAMVIOAdapters.h"
 #include "eqvio/VIOFilter.h"
 #include "eqvio/VIOFilterSettings.h"
+#include "eqvio/gtsam/GTSAMVIOAdapters.h"
 
 namespace {
 
@@ -53,28 +54,20 @@ void removeCols(Eigen::MatrixXd& mat, int startCol, int numCols) {
 }
 
 Eigen::MatrixXd defaultCovariance() {
-  return Eigen::MatrixXd::Identity(gtsam::VIOSensorState::CompDim,
-                                   gtsam::VIOSensorState::CompDim);
+  return Eigen::MatrixXd::Identity(gtsam::eqvio::VIOSensorState::CompDim,
+                                   gtsam::eqvio::VIOSensorState::CompDim);
 }
 
-gtsam::VIOState defaultOrigin() { return gtsam::VIOState(); }
+gtsam::eqvio::VIOState defaultOrigin() { return gtsam::eqvio::VIOState(); }
 
-gtsam::Vector ComputeMeasurementResidualVector(
-    const gtsam::VisionMeasurement& measurement,
-    const gtsam::VisionMeasurement& prediction, const char* context) {
-  gtsam::Vector residual = gtsam::Vector::Zero(measurement.dim());
-  int i = 0;
-  for (const auto& [id, y] : measurement.camCoordinates) {
-    const auto it = prediction.camCoordinates.find(id);
-    if (it == prediction.camCoordinates.end()) {
-      throw std::invalid_argument(std::string(context) +
-                                  ": prediction missing measurement id " +
-                                  std::to_string(id));
-    }
-    residual.segment<2>(2 * i) = y - it->second;
-    ++i;
+gtsam::Vector computeMeasurementResidualVector(
+    const gtsam::eqvio::VisionMeasurement& measurement,
+    const gtsam::eqvio::VisionMeasurement& prediction, const char* context) {
+  try {
+    return gtsam::eqvio::measurementDifference(measurement, prediction);
+  } catch (const std::exception& e) {
+    throw std::invalid_argument(std::string(context) + ": " + e.what());
   }
-  return residual;
 }
 
 bool DebugQScaleEnabled() {
@@ -82,23 +75,23 @@ bool DebugQScaleEnabled() {
   return env && env[0] != '\0' && env[0] != '0';
 }
 
-double SOT3Scale(const gtsam::SOT3& Q) { return std::exp(Q.second); }
+double SOT3Scale(const gtsam::eqvio::SOT3& Q) { return std::exp(Q.second); }
 
-void PrintQScaleStats(const gtsam::VIOGroup& X, double stamp,
+void PrintQScaleStats(const gtsam::eqvio::VIOGroup& X, double stamp,
                       const std::string& where) {
   if (!DebugQScaleEnabled()) return;
 
-  if (gtsam::groupN(X) == 0) {
-    std::cerr << "[EqVIOFilter] " << where << " t=" << stamp
-              << " n=0" << std::endl;
+  if (gtsam::eqvio::N_landmarkCount(X) == 0) {
+    std::cerr << "[EqVIOFilter] " << where << " t=" << stamp << " n=0"
+              << std::endl;
     return;
   }
 
   double minA = std::numeric_limits<double>::infinity();
   double maxA = 0.0;
   int minId = -1;
-  for (size_t i = 0; i < gtsam::groupN(X); ++i) {
-    const double a = SOT3Scale(gtsam::groupQ(X)[i]);
+  for (size_t i = 0; i < gtsam::eqvio::N_landmarkCount(X); ++i) {
+    const double a = SOT3Scale(gtsam::eqvio::Q_landmarkTransforms(X)[i]);
     if (a < minA) {
       minA = a;
       minId = static_cast<int>(i);
@@ -107,22 +100,22 @@ void PrintQScaleStats(const gtsam::VIOGroup& X, double stamp,
   }
 
   std::cerr << "[EqVIOFilter] " << where << " t=" << stamp
-            << " n=" << gtsam::groupN(X)
+            << " n=" << gtsam::eqvio::N_landmarkCount(X)
             << " min_scale=" << minA << " min_id=" << minId
             << " max_scale=" << maxA << std::endl;
 }
 
-void ValidateGroupStateAlignment(const gtsam::VIOGroup& X,
-                                 const gtsam::VIOState& xi0,
+void ValidateGroupStateAlignment(const gtsam::eqvio::VIOGroup& X,
+                                 const gtsam::eqvio::VIOState& xi0,
                                  const char* context) {
-  if (gtsam::groupN(X) != xi0.n()) {
+  if (gtsam::eqvio::N_landmarkCount(X) != xi0.n()) {
     throw std::invalid_argument(std::string(context) +
                                 ": X and xi0 landmark counts differ");
   }
 }
 
-void ValidateMeasurementAlignment(const gtsam::VIOGroup& X,
-                                  const gtsam::VisionMeasurement& y,
+void ValidateMeasurementAlignment(const gtsam::eqvio::VIOGroup& X,
+                                  const gtsam::eqvio::VisionMeasurement& y,
                                   const char* context) {
   (void)X;
   (void)y;
@@ -132,10 +125,12 @@ void ValidateMeasurementAlignment(const gtsam::VIOGroup& X,
 }  // namespace
 
 EqVIOFilter::EqVIOFilter()
-    : Base(defaultOrigin(), defaultCovariance(), gtsam::makeVIOGroupIdentity()) {}
+    : Base(defaultOrigin(), defaultCovariance(),
+           gtsam::eqvio::makeVIOGroupIdentity()) {}
 
 EqVIOFilter::EqVIOFilter(const Settings& settings)
-    : Base(defaultOrigin(), defaultCovariance(), gtsam::makeVIOGroupIdentity()) {
+    : Base(defaultOrigin(), defaultCovariance(),
+           gtsam::eqvio::makeVIOGroupIdentity()) {
   this->settings = std::make_unique<Settings>(settings);
 
   if (this->settings->coordinateChoice != CoordinateChoice::InvDepth) {
@@ -143,22 +138,23 @@ EqVIOFilter::EqVIOFilter(const Settings& settings)
         "EqVIOFilter currently supports only InvDepth coordinates.");
   }
 
-  filterState_.coordinateSuite =
-      gtsam::getCoordinates(toGtsamCoordinateChoice(this->settings->coordinateChoice));
-  filterState_.xi0.sensor.inputBias.setZero();
+  filterState_.coordinateSuite = gtsam::eqvio::getCoordinates(
+      toGtsamCoordinateChoice(this->settings->coordinateChoice));
+  filterState_.xi0.sensor.inputBias = gtsam::eqvio::VIOBias::Identity();
   filterState_.xi0.sensor.pose = gtsam::Pose3::Identity();
   filterState_.xi0.sensor.velocity.setZero();
   filterState_.xi0.sensor.cameraOffset =
       eqvio_gtsam::LieppToPose3(settings.cameraOffset);
   filterState_.Sigma = this->settings->constructInitialStateCovariance();
-  filterState_.X = gtsam::makeVIOGroupIdentity();
+  filterState_.X = gtsam::eqvio::makeVIOGroupIdentity();
   filterState_.currentTime = -1.0;
   syncBase(true);
 }
 
 EqVIOFilter::EqVIOFilter(const VIOState& xi0, const Settings& settings,
                          const double& time)
-    : Base(defaultOrigin(), defaultCovariance(), gtsam::makeVIOGroupIdentity()) {
+    : Base(defaultOrigin(), defaultCovariance(),
+           gtsam::eqvio::makeVIOGroupIdentity()) {
   this->settings = std::make_unique<Settings>(settings);
 
   if (this->settings->coordinateChoice != CoordinateChoice::InvDepth) {
@@ -166,23 +162,24 @@ EqVIOFilter::EqVIOFilter(const VIOState& xi0, const Settings& settings,
         "EqVIOFilter currently supports only InvDepth coordinates.");
   }
 
-  filterState_.coordinateSuite =
-      gtsam::getCoordinates(toGtsamCoordinateChoice(this->settings->coordinateChoice));
+  filterState_.coordinateSuite = gtsam::eqvio::getCoordinates(
+      toGtsamCoordinateChoice(this->settings->coordinateChoice));
   filterState_.xi0 = eqvio_gtsam::ToGtsam(xi0);
-  filterState_.X = gtsam::makeVIOGroupIdentity(filterState_.xi0.n());
-  filterState_.Sigma = this->settings->constructInitialStateCovariance(xi0.cameraLandmarks.size());
+  filterState_.X = gtsam::eqvio::makeVIOGroupIdentity(filterState_.xi0.n());
+  filterState_.Sigma =
+      this->settings->constructInitialStateCovariance(xi0.cameraLandmarks.size());
   filterState_.currentTime = time;
   initialisedFlag_ = true;
   syncBase(true);
 }
 
-gtsam::CoordinateChoice EqVIOFilter::toGtsamCoordinateChoice(
+gtsam::eqvio::CoordinateChoice EqVIOFilter::toGtsamCoordinateChoice(
     const CoordinateChoice& coordinateChoice) {
   if (coordinateChoice == CoordinateChoice::Euclidean) {
-    return gtsam::CoordinateChoice::Euclidean;
+    return gtsam::eqvio::CoordinateChoice::Euclidean;
   }
   if (coordinateChoice == CoordinateChoice::InvDepth) {
-    return gtsam::CoordinateChoice::InvDepth;
+    return gtsam::eqvio::CoordinateChoice::InvDepth;
   }
   throw std::runtime_error("EqVIOFilter does not support Normal coordinates.");
 }
@@ -199,21 +196,21 @@ void EqVIOFilter::syncBase(bool resetReference) {
     resetReferenceAndGroup(filterState_.xi0, filterState_.Sigma, filterState_.X);
     return;
   }
-  if (referenceState().n() != gtsam::groupN(filterState_.X)) {
+  if (referenceState().n() != gtsam::eqvio::N_landmarkCount(filterState_.X)) {
     throw std::invalid_argument(
         "EqVIOFilter::syncBase(false): referenceState.n()=" +
-        std::to_string(referenceState().n()) +
-        ", X.n()=" + std::to_string(gtsam::groupN(filterState_.X)) +
+        std::to_string(referenceState().n()) + ", X.n()=" +
+        std::to_string(gtsam::eqvio::N_landmarkCount(filterState_.X)) +
         ", xi0.n()=" + std::to_string(filterState_.xi0.n()));
   }
   setGroupEstimateAndSyncState(filterState_.X);
   setErrorCovariance(filterState_.Sigma);
 }
 
-gtsam::VIOState EqVIOFilter::stateEstimateGtsam() const {
+gtsam::eqvio::VIOState EqVIOFilter::stateEstimateGtsam() const {
   ValidateGroupStateAlignment(filterState_.X, filterState_.xi0,
                               "EqVIOFilter::stateEstimateGtsam");
-  return gtsam::stateGroupAction(filterState_.X, filterState_.xi0);
+  return gtsam::eqvio::stateGroupAction(filterState_.X, filterState_.xi0);
 }
 
 VIOState EqVIOFilter::stateEstimate() const {
@@ -232,7 +229,7 @@ void EqVIOFilter::processIMUData(const IMUVelocity& imuVelocity) {
 }
 
 void EqVIOFilter::initialiseFromIMUData(const IMUVelocity& imuVelocity) {
-  filterState_.xi0.sensor.inputBias.setZero();
+  filterState_.xi0.sensor.inputBias = gtsam::eqvio::VIOBias::Identity();
   filterState_.xi0.sensor.pose = gtsam::Pose3::Identity();
   filterState_.xi0.sensor.velocity.setZero();
   initialisedFlag_ = true;
@@ -247,15 +244,19 @@ void EqVIOFilter::initialiseFromIMUData(const IMUVelocity& imuVelocity) {
 
 void EqVIOFilter::setState(const VIOState& xi) {
   filterState_.xi0 = eqvio_gtsam::ToGtsam(xi);
-  filterState_.X = gtsam::makeVIOGroupIdentity(filterState_.xi0.n());
+  filterState_.X = gtsam::eqvio::makeVIOGroupIdentity(filterState_.xi0.n());
 
   const int N = static_cast<int>(xi.cameraLandmarks.size());
   filterState_.Sigma = Eigen::MatrixXd::Identity(
-      gtsam::VIOSensorState::CompDim + 3 * N, gtsam::VIOSensorState::CompDim + 3 * N);
-  filterState_.Sigma.block<gtsam::VIOSensorState::CompDim, gtsam::VIOSensorState::CompDim>(0, 0) =
+      gtsam::eqvio::VIOSensorState::CompDim + 3 * N,
+      gtsam::eqvio::VIOSensorState::CompDim + 3 * N);
+  filterState_
+      .Sigma.block<gtsam::eqvio::VIOSensorState::CompDim,
+                   gtsam::eqvio::VIOSensorState::CompDim>(0, 0) =
       settings->constructInitialStateCovariance();
-  filterState_.Sigma.block(gtsam::VIOSensorState::CompDim, gtsam::VIOSensorState::CompDim,
-                           3 * N, 3 * N) *= settings->initialPointVariance;
+  filterState_.Sigma.block(gtsam::eqvio::VIOSensorState::CompDim,
+                           gtsam::eqvio::VIOSensorState::CompDim, 3 * N,
+                           3 * N) *= settings->initialPointVariance;
 
   initialisedFlag_ = true;
   syncBase(true);
@@ -264,12 +265,14 @@ void EqVIOFilter::setState(const VIOState& xi) {
 void EqVIOFilter::setLandmarks(const std::vector<Landmark>& cameraLandmarks) {
   Eigen::MatrixXd fullSigma0 =
       settings->constructInitialStateCovariance(cameraLandmarks.size());
-  filterState_.Sigma.block(
-      gtsam::VIOSensorState::CompDim, gtsam::VIOSensorState::CompDim,
-      cameraLandmarks.size() * 3, cameraLandmarks.size() * 3) =
-      fullSigma0.block(
-          gtsam::VIOSensorState::CompDim, gtsam::VIOSensorState::CompDim,
-          cameraLandmarks.size() * 3, cameraLandmarks.size() * 3);
+  filterState_.Sigma.block(gtsam::eqvio::VIOSensorState::CompDim,
+                           gtsam::eqvio::VIOSensorState::CompDim,
+                           cameraLandmarks.size() * 3,
+                           cameraLandmarks.size() * 3) =
+      fullSigma0.block(gtsam::eqvio::VIOSensorState::CompDim,
+                       gtsam::eqvio::VIOSensorState::CompDim,
+                       cameraLandmarks.size() * 3,
+                       cameraLandmarks.size() * 3);
 
   filterState_.xi0.cameraLandmarks.resize(cameraLandmarks.size());
   for (size_t i = 0; i < cameraLandmarks.size(); ++i) {
@@ -277,10 +280,13 @@ void EqVIOFilter::setLandmarks(const std::vector<Landmark>& cameraLandmarks) {
     filterState_.xi0.cameraLandmarks[i].id = cameraLandmarks[i].id;
   }
 
-  std::vector<gtsam::SOT3> Q(cameraLandmarks.size(), gtsam::SOT3::Identity());
-  filterState_.X = gtsam::makeVIOGroup(
-      gtsam::groupA(filterState_.X), gtsam::groupBeta(filterState_.X),
-      gtsam::groupB(filterState_.X), gtsam::VIOLandmarkGroup(Q));
+  std::vector<gtsam::eqvio::SOT3> Q(
+      cameraLandmarks.size(), gtsam::eqvio::SOT3::Identity());
+  filterState_.X = gtsam::eqvio::makeVIOGroup(
+      gtsam::eqvio::A_sensorKinematics(filterState_.X),
+      gtsam::eqvio::Beta_biasOffset(filterState_.X),
+      gtsam::eqvio::B_cameraExtrinsics(filterState_.X),
+      gtsam::eqvio::VIOLandmarkGroup(Q));
   syncBase(true);
 }
 
@@ -288,8 +294,8 @@ void EqVIOFilter::augmentLandmarkStates(const std::vector<int>& newIds,
                                         const VIOState& providedState) {
   removeOldLandmarks(newIds);
 
-  std::vector<gtsam::Landmark> newLandmarks;
-  const gtsam::VIOState providedStateG = eqvio_gtsam::ToGtsam(providedState);
+  std::vector<gtsam::eqvio::Landmark> newLandmarks;
+  const gtsam::eqvio::VIOState providedStateG = eqvio_gtsam::ToGtsam(providedState);
   const std::vector<int> existingIds = filterState_.xi0.ids();
   for (const int& id : newIds) {
     const auto it = std::find(existingIds.begin(), existingIds.end(), id);
@@ -303,18 +309,18 @@ void EqVIOFilter::augmentLandmarkStates(const std::vector<int>& newIds,
     }
   }
 
-  const Eigen::MatrixXd newLandmarksCov = Eigen::MatrixXd::Identity(
-      3 * newLandmarks.size(), 3 * newLandmarks.size()) *
+  const Eigen::MatrixXd newLandmarksCov =
+      Eigen::MatrixXd::Identity(3 * newLandmarks.size(), 3 * newLandmarks.size()) *
       settings->initialPointVariance;
   addNewLandmarksInternal(newLandmarks, newLandmarksCov);
 }
 
-void EqVIOFilter::integrateObserverState(const gtsam::IMUVelocity& imuVelocity,
+void EqVIOFilter::integrateObserverState(const gtsam::eqvio::IMUInput& imuVelocity,
                                          const double& dt, bool discreteLift) {
   predict(imuVelocity, dt, discreteLift);
 }
 
-void EqVIOFilter::predict(const gtsam::IMUVelocity& imuVelocity,
+void EqVIOFilter::predict(const gtsam::eqvio::IMUInput& imuVelocity,
                           const double& dt, bool discreteLift) {
   const Eigen::MatrixXd A =
       Eigen::MatrixXd::Zero(filterState_.xi0.dim(), filterState_.xi0.dim());
@@ -323,55 +329,57 @@ void EqVIOFilter::predict(const gtsam::IMUVelocity& imuVelocity,
   predictWithJacobian(imuVelocity, dt, discreteLift, A, Qc);
 }
 
-void EqVIOFilter::predictWithJacobian(const gtsam::IMUVelocity& imuVelocity,
+void EqVIOFilter::predictWithJacobian(const gtsam::eqvio::IMUInput& imuVelocity,
                                       const double& dt, bool discreteLift,
                                       const Eigen::MatrixXd& A,
                                       const Eigen::MatrixXd& Qc) {
-  auto liftFunctor = [imuVelocity, dt,
-                      discreteLift](const gtsam::VIOState& xi) -> gtsam::Vector {
+  auto liftFunctor =
+      [imuVelocity, dt, discreteLift](const gtsam::eqvio::VIOState& xi) -> gtsam::Vector {
     if (discreteLift) {
-      return (gtsam::VIOGroup::Logmap(
-                  gtsam::liftVelocityDiscrete(xi, imuVelocity, dt)) /
+      return (gtsam::eqvio::VIOGroup::Logmap(
+                  gtsam::eqvio::liftVelocityDiscrete(xi, imuVelocity, dt)) /
               dt)
           .eval();
     }
-    return gtsam::liftVelocity(xi, imuVelocity);
+    return gtsam::eqvio::liftVelocity(xi, imuVelocity);
   };
 
   Base::template predictWithJacobian<1>(liftFunctor, A, Qc, dt);
   syncFromBase();
 }
 
-void EqVIOFilter::update(const gtsam::VisionMeasurement& measurement,
-                         const Eigen::MatrixXd& outputGainMatrix,
-                         bool useEquivariantOutput, bool discreteCorrection) {
-  const gtsam::VisionMeasurement estimatedMeasurement =
-      gtsam::measureSystemState(stateEstimateGtsam(), measurement.camera);
-  const gtsam::Vector yTilde = ComputeMeasurementResidualVector(
+void EqVIOFilter::update(
+    const gtsam::eqvio::VisionMeasurement& measurement,
+    const std::shared_ptr<const gtsam::eqvio::VIOCameraModel>& camera,
+    const Eigen::MatrixXd& outputGainMatrix, bool useEquivariantOutput,
+    bool discreteCorrection) {
+  const gtsam::eqvio::VisionMeasurement estimatedMeasurement =
+      gtsam::eqvio::measureSystemState(stateEstimateGtsam(), camera);
+  const gtsam::Vector yTilde = computeMeasurementResidualVector(
       measurement, estimatedMeasurement, "EqVIOFilter::update");
   const Eigen::MatrixXd Ct = filterState_.coordinateSuite->outputMatrixC(
-      filterState_.xi0, filterState_.X, measurement, useEquivariantOutput);
+      filterState_.xi0, filterState_.X, measurement, camera, useEquivariantOutput);
   const Eigen::MatrixXd SInv =
       (Ct * filterState_.Sigma * Ct.transpose() + outputGainMatrix).inverse();
   const Eigen::MatrixXd K = filterState_.Sigma * Ct.transpose() * SInv;
   const Eigen::VectorXd Gamma = K * yTilde;
 
   if (DebugQScaleEnabled()) {
-    std::cerr << "[EqVIOFilter] update_stats t=" << measurement.stamp
-              << " meas_n=" << measurement.n()
+    std::cerr << "[EqVIOFilter] update_stats t=" << filterState_.currentTime
+              << " meas_n=" << measurement.size()
               << " ||yTilde||=" << yTilde.norm()
               << " ||Gamma||=" << Gamma.norm()
               << " max|Gamma|=" << Gamma.cwiseAbs().maxCoeff() << std::endl;
   }
 
-  gtsam::VIOGroup delta;
+  gtsam::eqvio::VIOGroup delta;
   if (discreteCorrection) {
     delta = filterState_.coordinateSuite->liftInnovationDiscrete(
         Gamma, filterState_.xi0);
   } else {
     const gtsam::Vector liftedInnovation =
         filterState_.coordinateSuite->liftInnovation(Gamma, filterState_.xi0);
-    delta = gtsam::VIOGroup::Expmap(liftedInnovation);
+    delta = gtsam::eqvio::VIOGroup::Expmap(liftedInnovation);
   }
 
   setGroupEstimateAndSyncState(delta * filterState_.X);
@@ -380,32 +388,33 @@ void EqVIOFilter::update(const gtsam::VisionMeasurement& measurement,
 }
 
 void EqVIOFilter::integrateRiccatiStateFast(
-    const gtsam::IMUVelocity& imuVelocity, const double& dt,
+    const gtsam::eqvio::IMUInput& imuVelocity, const double& dt,
     const Eigen::Matrix<double, IMUVelocity::CompDim, IMUVelocity::CompDim>&
         inputGainMatrix,
     const Eigen::MatrixXd& stateGainMatrix) {
-  const Eigen::MatrixXd A0t =
-      filterState_.coordinateSuite->stateMatrixA(filterState_.X, filterState_.xi0, imuVelocity);
+  const Eigen::MatrixXd A0t = filterState_.coordinateSuite->stateMatrixA(
+      filterState_.X, filterState_.xi0, imuVelocity);
   const Eigen::MatrixXd Bt =
       filterState_.coordinateSuite->inputMatrixB(filterState_.X, filterState_.xi0);
-  const Eigen::MatrixXd A0tExp =
-      Eigen::MatrixXd::Identity(filterState_.xi0.dim(), filterState_.xi0.dim()) + dt * A0t;
-  filterState_.Sigma =
-      A0tExp * filterState_.Sigma * A0tExp.transpose() +
-      dt * (Bt * inputGainMatrix * Bt.transpose() + stateGainMatrix);
+  const Eigen::MatrixXd A0tExp = Eigen::MatrixXd::Identity(
+                                     filterState_.xi0.dim(), filterState_.xi0.dim()) +
+                                 dt * A0t;
+  filterState_.Sigma = A0tExp * filterState_.Sigma * A0tExp.transpose() +
+                       dt * (Bt * inputGainMatrix * Bt.transpose() + stateGainMatrix);
 }
 
 void EqVIOFilter::integrateRiccatiStateAccurate(
-    const gtsam::IMUVelocity& imuVelocity, const double& dt,
+    const gtsam::eqvio::IMUInput& imuVelocity, const double& dt,
     const Eigen::Matrix<double, IMUVelocity::CompDim, IMUVelocity::CompDim>&
         inputGainMatrix,
     const Eigen::MatrixXd& stateGainMatrix) {
-  const Eigen::MatrixXd A0t =
-      filterState_.coordinateSuite->stateMatrixA(filterState_.X, filterState_.xi0, imuVelocity);
+  const Eigen::MatrixXd A0t = filterState_.coordinateSuite->stateMatrixA(
+      filterState_.X, filterState_.xi0, imuVelocity);
   const Eigen::MatrixXd Bt =
       filterState_.coordinateSuite->inputMatrixB(filterState_.X, filterState_.xi0);
 
-  Eigen::MatrixXd AB = Eigen::MatrixXd::Zero(A0t.cols() + Bt.cols(), A0t.cols() + Bt.cols());
+  Eigen::MatrixXd AB =
+      Eigen::MatrixXd::Zero(A0t.cols() + Bt.cols(), A0t.cols() + Bt.cols());
   AB.block(0, 0, A0t.rows(), A0t.cols()) = A0t;
   AB.block(0, A0t.rows(), Bt.rows(), Bt.cols()) = Bt;
   const Eigen::MatrixXd ABExp = (dt * AB).exp();
@@ -417,17 +426,17 @@ void EqVIOFilter::integrateRiccatiStateAccurate(
 }
 
 void EqVIOFilter::integrateRiccatiStateDiscrete(
-    const gtsam::IMUVelocity& imuVelocity, const double& dt,
+    const gtsam::eqvio::IMUInput& imuVelocity, const double& dt,
     const Eigen::Matrix<double, IMUVelocity::CompDim, IMUVelocity::CompDim>&
         inputGainMatrix,
     const Eigen::MatrixXd& stateGainMatrix) {
   const Eigen::MatrixXd Bt =
       filterState_.coordinateSuite->inputMatrixB(filterState_.X, filterState_.xi0);
-  const Eigen::MatrixXd A0tDiscrete =
-      filterState_.coordinateSuite->stateMatrixADiscrete(
-          filterState_.X, filterState_.xi0, imuVelocity, dt);
-  filterState_.Sigma = A0tDiscrete * filterState_.Sigma * A0tDiscrete.transpose() +
-                       dt * (Bt * inputGainMatrix * Bt.transpose() + stateGainMatrix);
+  const Eigen::MatrixXd A0tDiscrete = filterState_.coordinateSuite->stateMatrixADiscrete(
+      filterState_.X, filterState_.xi0, imuVelocity, dt);
+  filterState_.Sigma =
+      A0tDiscrete * filterState_.Sigma * A0tDiscrete.transpose() +
+      dt * (Bt * inputGainMatrix * Bt.transpose() + stateGainMatrix);
 }
 
 bool EqVIOFilter::integrateUpToTime(const double& newTime) {
@@ -440,7 +449,8 @@ bool EqVIOFilter::integrateUpToTime(const double& newTime) {
     double accumulatedTime = 0.0;
     IMUVelocity accumulatedVelocity = IMUVelocity::Zero();
     for (size_t i = 0; i < velocityBuffer_.size(); ++i) {
-      const double t0 = std::max(velocityBuffer_.at(i).stamp, filterState_.currentTime);
+      const double t0 =
+          std::max(velocityBuffer_.at(i).stamp, filterState_.currentTime);
       const double t1 = i + 1 < velocityBuffer_.size()
                             ? std::min(velocityBuffer_.at(i + 1).stamp, newTime)
                             : newTime;
@@ -459,39 +469,33 @@ bool EqVIOFilter::integrateUpToTime(const double& newTime) {
     }
   }
 
+  const auto inputGain = settings->constructInputGainMatrix();
   for (size_t i = 0; i < velocityBuffer_.size(); ++i) {
-    const double t0 = std::max(velocityBuffer_.at(i).stamp, filterState_.currentTime);
+    const double t0 =
+        std::max(velocityBuffer_.at(i).stamp, filterState_.currentTime);
     const double t1 = i + 1 < velocityBuffer_.size()
                           ? std::min(velocityBuffer_.at(i + 1).stamp, newTime)
                           : newTime;
     const double dt = std::max(t1 - t0, 0.0);
     if (dt <= 0.0) continue;
 
-    const gtsam::IMUVelocity imuVelocity = eqvio_gtsam::ToGtsam(velocityBuffer_.at(i));
+    const gtsam::eqvio::IMUInput imuVelocity =
+        eqvio_gtsam::ToGtsam(velocityBuffer_.at(i));
 
     if (settings->fastRiccati) {
       integrateObserverState(imuVelocity, dt, settings->useDiscreteVelocityLift);
       continue;
     }
 
-    const Eigen::MatrixXd A =
-        settings->useDiscreteStateMatrix
-            ? (filterState_.coordinateSuite->stateMatrixADiscrete(
-                   filterState_.X, filterState_.xi0, imuVelocity, dt) -
-               Eigen::MatrixXd::Identity(filterState_.xi0.dim(),
-                                         filterState_.xi0.dim())) /
-                  dt
-            : filterState_.coordinateSuite->stateMatrixA(filterState_.X,
-                                                         filterState_.xi0,
-                                                         imuVelocity);
-    const Eigen::MatrixXd Bt = filterState_.coordinateSuite->inputMatrixB(
-        filterState_.X, filterState_.xi0);
-    const Eigen::MatrixXd Qc =
-        Bt * settings->constructInputGainMatrix() * Bt.transpose() +
+    const Eigen::MatrixXd stateGain =
         settings->constructStateGainMatrix(filterState_.xi0.n());
-
-    predictWithJacobian(imuVelocity, dt, settings->useDiscreteVelocityLift, A,
-                        Qc);
+    if (settings->useDiscreteStateMatrix) {
+      integrateRiccatiStateDiscrete(imuVelocity, dt, inputGain, stateGain);
+    } else {
+      integrateRiccatiStateAccurate(imuVelocity, dt, inputGain, stateGain);
+    }
+    setErrorCovariance(filterState_.Sigma);
+    integrateObserverState(imuVelocity, dt, settings->useDiscreteVelocityLift);
   }
 
   filterState_.currentTime = newTime;
@@ -529,13 +533,13 @@ void EqVIOFilter::processVisionData(const VisionMeasurement& measurement) {
     return;
   }
 
-  const auto cameraModel = std::make_shared<eqvio_gtsam::GiftCameraAdapter>(
-      matchedMeasurement.cameraPtr);
-  const gtsam::VisionMeasurement measurementG =
-      eqvio_gtsam::ToGtsam(matchedMeasurement, cameraModel);
+  const auto cameraModel =
+      std::make_shared<eqvio_gtsam::GiftCameraAdapter>(matchedMeasurement.cameraPtr);
+  const gtsam::eqvio::VisionMeasurement measurementG =
+      eqvio_gtsam::ToGtsam(matchedMeasurement);
 
   performVisionUpdate(
-      measurementG,
+      measurementG, cameraModel,
       settings->constructOutputGainMatrix(matchedMeasurement.camCoordinates.size()),
       settings->useEquivariantOutput, settings->useDiscreteInnovationLift);
 
@@ -548,16 +552,17 @@ void EqVIOFilter::processVisionData(const VisionMeasurement& measurement) {
 }
 
 void EqVIOFilter::performVisionUpdate(
-    const gtsam::VisionMeasurement& measurement,
+    const gtsam::eqvio::VisionMeasurement& measurement,
+    const std::shared_ptr<const gtsam::eqvio::VIOCameraModel>& camera,
     const Eigen::MatrixXd& outputGainMatrix, bool useEquivariantOutput,
     bool discreteCorrection) {
   (void)discreteCorrection;
-  if (measurement.camCoordinates.empty()) return;
+  if (measurement.empty()) return;
   ValidateGroupStateAlignment(filterState_.X, filterState_.xi0,
                               "EqVIOFilter::performVisionUpdate");
   ValidateMeasurementAlignment(filterState_.X, measurement,
                                "EqVIOFilter::performVisionUpdate");
-  update(measurement, outputGainMatrix, useEquivariantOutput,
+  update(measurement, camera, outputGainMatrix, useEquivariantOutput,
          discreteCorrection);
 }
 
@@ -565,19 +570,18 @@ VisionMeasurement EqVIOFilter::getFeaturePredictions(const GIFT::GICameraPtr& ca
                                                      const double& stamp) {
   if (!settings->useFeaturePredictions) return VisionMeasurement();
   const auto cameraModel = std::make_shared<eqvio_gtsam::GiftCameraAdapter>(camPtr);
-  const gtsam::VIOState predictedState =
-      predictStateGtsam(stamp, velocityBuffer_);
-  const gtsam::VisionMeasurement pred =
-      gtsam::measureSystemState(predictedState, cameraModel);
+  const gtsam::eqvio::VIOState predictedState = predictStateGtsam(stamp, velocityBuffer_);
+  const gtsam::eqvio::VisionMeasurement pred =
+      gtsam::eqvio::measureSystemState(predictedState, cameraModel);
 
   VisionMeasurement out = eqvio_gtsam::ToEqvio(pred);
   out.cameraPtr = camPtr;
   return out;
 }
 
-gtsam::VIOState EqVIOFilter::predictStateGtsam(
+gtsam::eqvio::VIOState EqVIOFilter::predictStateGtsam(
     const double& stamp, const std::vector<IMUVelocity>& velocityBuffer) const {
-  gtsam::VIOState statePrediction = stateEstimateGtsam();
+  gtsam::eqvio::VIOState statePrediction = stateEstimateGtsam();
   const double predictStamp = (stamp < 0) ? filterState_.currentTime : stamp;
   assert(predictStamp >= filterState_.currentTime);
 
@@ -588,7 +592,7 @@ gtsam::VIOState EqVIOFilter::predictStateGtsam(
                           : predictStamp;
     const double dt = std::max(t1 - t0, 0.0);
     if (dt <= 0.0) continue;
-    statePrediction = gtsam::integrateSystemFunction(
+    statePrediction = gtsam::eqvio::integrateSystemFunction(
         statePrediction, eqvio_gtsam::ToGtsam(velocityBuffer.at(i)), dt);
   }
 
@@ -598,56 +602,60 @@ gtsam::VIOState EqVIOFilter::predictStateGtsam(
 double EqVIOFilter::getTime() const { return filterState_.currentTime; }
 
 void EqVIOFilter::addNewLandmarks(const VisionMeasurement& measurement) {
-  std::vector<gtsam::Landmark> newLandmarks;
+  std::vector<gtsam::eqvio::Landmark> newLandmarks;
   const std::vector<int> existingIds = filterState_.xi0.ids();
   for (const auto& [id, coord] : measurement.camCoordinates) {
-    if (std::find(existingIds.begin(), existingIds.end(), id) != existingIds.end()) {
+    if (std::find(existingIds.begin(), existingIds.end(), id) !=
+        existingIds.end()) {
       continue;
     }
     const gtsam::Vector3 bearing = measurement.cameraPtr->undistortPoint(coord);
-    newLandmarks.push_back(gtsam::Landmark{bearing, id});
+    newLandmarks.push_back(gtsam::eqvio::Landmark{bearing, id});
   }
 
   if (newLandmarks.empty()) return;
 
   const double initialDepth =
       settings->useMedianDepth ? getMedianSceneDepth() : settings->initialSceneDepth;
-  for (gtsam::Landmark& lm : newLandmarks) lm.p *= initialDepth;
+  for (gtsam::eqvio::Landmark& lm : newLandmarks) lm.p *= initialDepth;
 
-  const Eigen::MatrixXd newLandmarksCov =
-      Eigen::MatrixXd::Identity(3 * newLandmarks.size(), 3 * newLandmarks.size()) *
+  const Eigen::MatrixXd newLandmarksCov = Eigen::MatrixXd::Identity(
+      3 * newLandmarks.size(), 3 * newLandmarks.size()) *
       settings->initialPointVariance;
   addNewLandmarksInternal(newLandmarks, newLandmarksCov);
 }
 
 void EqVIOFilter::addNewLandmarksInternal(
-    std::vector<gtsam::Landmark>& newLandmarks, const Eigen::MatrixXd& newLandmarkCov) {
+    std::vector<gtsam::eqvio::Landmark>& newLandmarks,
+    const Eigen::MatrixXd& newLandmarkCov) {
   if (newLandmarks.empty()) return;
 
-  filterState_.xi0.cameraLandmarks.insert(
-      filterState_.xi0.cameraLandmarks.end(), newLandmarks.begin(), newLandmarks.end());
+  filterState_.xi0.cameraLandmarks.insert(filterState_.xi0.cameraLandmarks.end(),
+                                          newLandmarks.begin(),
+                                          newLandmarks.end());
 
-  std::vector<gtsam::SOT3> q;
-  q.reserve(gtsam::groupN(filterState_.X) + newLandmarks.size());
-  for (size_t i = 0; i < gtsam::groupN(filterState_.X); ++i) {
-    q.push_back(gtsam::groupQ(filterState_.X)[i]);
+  std::vector<gtsam::eqvio::SOT3> q;
+  q.reserve(gtsam::eqvio::N_landmarkCount(filterState_.X) + newLandmarks.size());
+  for (size_t i = 0; i < gtsam::eqvio::N_landmarkCount(filterState_.X); ++i) {
+    q.push_back(gtsam::eqvio::Q_landmarkTransforms(filterState_.X)[i]);
+  }
+  for (size_t i = 0; i < newLandmarks.size(); ++i) {
+    q.push_back(gtsam::eqvio::SOT3::Identity());
   }
 
-  for (const gtsam::Landmark& lm : newLandmarks) {
-    (void)lm;
-    q.push_back(gtsam::SOT3::Identity());
-  }
-
-  filterState_.X = gtsam::makeVIOGroup(
-      gtsam::groupA(filterState_.X), gtsam::groupBeta(filterState_.X),
-      gtsam::groupB(filterState_.X), gtsam::VIOLandmarkGroup(q));
+  filterState_.X = gtsam::eqvio::makeVIOGroup(
+      gtsam::eqvio::A_sensorKinematics(filterState_.X),
+      gtsam::eqvio::Beta_biasOffset(filterState_.X),
+      gtsam::eqvio::B_cameraExtrinsics(filterState_.X),
+      gtsam::eqvio::VIOLandmarkGroup(q));
 
   const int oldSize = filterState_.Sigma.rows();
   const int newN = static_cast<int>(newLandmarks.size());
   filterState_.Sigma.conservativeResize(oldSize + 3 * newN, oldSize + 3 * newN);
   filterState_.Sigma.block(oldSize, 0, 3 * newN, oldSize).setZero();
   filterState_.Sigma.block(0, oldSize, oldSize, 3 * newN).setZero();
-  filterState_.Sigma.block(oldSize, oldSize, 3 * newN, 3 * newN) = newLandmarkCov;
+  filterState_.Sigma.block(oldSize, oldSize, 3 * newN, 3 * newN) =
+      newLandmarkCov;
 
   syncBase(true);
 }
@@ -661,9 +669,8 @@ void EqVIOFilter::removeOldLandmarks(const std::vector<int>& measurementIds) {
   const auto lostIndicesEnd = std::remove_if(
       lostIndices.begin(), lostIndices.end(), [&](const int& lidx) {
         const int oldId = existingIds[static_cast<size_t>(lidx)];
-        return std::any_of(
-            measurementIds.begin(), measurementIds.end(),
-            [&oldId](const int& measId) { return measId == oldId; });
+        return std::any_of(measurementIds.begin(), measurementIds.end(),
+                           [&oldId](const int& measId) { return measId == oldId; });
       });
   lostIndices.erase(lostIndicesEnd, lostIndices.end());
 
@@ -678,19 +685,23 @@ void EqVIOFilter::removeOldLandmarks(const std::vector<int>& measurementIds) {
 void EqVIOFilter::removeLandmarkByIndex(int idx) {
   filterState_.xi0.cameraLandmarks.erase(filterState_.xi0.cameraLandmarks.begin() + idx);
 
-  std::vector<gtsam::SOT3> q;
-  q.reserve(gtsam::groupN(filterState_.X) - 1);
-  for (size_t i = 0; i < gtsam::groupN(filterState_.X); ++i) {
+  std::vector<gtsam::eqvio::SOT3> q;
+  q.reserve(gtsam::eqvio::N_landmarkCount(filterState_.X) - 1);
+  for (size_t i = 0; i < gtsam::eqvio::N_landmarkCount(filterState_.X); ++i) {
     if (static_cast<int>(i) == idx) continue;
-    q.push_back(gtsam::groupQ(filterState_.X)[i]);
+    q.push_back(gtsam::eqvio::Q_landmarkTransforms(filterState_.X)[i]);
   }
 
-  filterState_.X = gtsam::makeVIOGroup(
-      gtsam::groupA(filterState_.X), gtsam::groupBeta(filterState_.X),
-      gtsam::groupB(filterState_.X), gtsam::VIOLandmarkGroup(q));
+  filterState_.X = gtsam::eqvio::makeVIOGroup(
+      gtsam::eqvio::A_sensorKinematics(filterState_.X),
+      gtsam::eqvio::Beta_biasOffset(filterState_.X),
+      gtsam::eqvio::B_cameraExtrinsics(filterState_.X),
+      gtsam::eqvio::VIOLandmarkGroup(q));
 
-  removeRows(filterState_.Sigma, gtsam::VIOSensorState::CompDim + 3 * idx, 3);
-  removeCols(filterState_.Sigma, gtsam::VIOSensorState::CompDim + 3 * idx, 3);
+  removeRows(filterState_.Sigma, gtsam::eqvio::VIOSensorState::CompDim + 3 * idx,
+             3);
+  removeCols(filterState_.Sigma, gtsam::eqvio::VIOSensorState::CompDim + 3 * idx,
+             3);
 
   syncBase(true);
 }
@@ -698,32 +709,35 @@ void EqVIOFilter::removeLandmarkByIndex(int idx) {
 void EqVIOFilter::removeLandmarkById(int id) {
   const auto it = std::find_if(
       filterState_.xi0.cameraLandmarks.begin(), filterState_.xi0.cameraLandmarks.end(),
-      [&id](const gtsam::Landmark& lm) { return lm.id == id; });
+      [&id](const gtsam::eqvio::Landmark& lm) { return lm.id == id; });
   assert(it != filterState_.xi0.cameraLandmarks.end());
-  removeLandmarkByIndex(static_cast<int>(std::distance(filterState_.xi0.cameraLandmarks.begin(), it)));
+  removeLandmarkByIndex(static_cast<int>(
+      std::distance(filterState_.xi0.cameraLandmarks.begin(), it)));
 }
 
 Eigen::Matrix3d EqVIOFilter::getLandmarkCovById(int id) const {
   const auto it = std::find_if(
       filterState_.xi0.cameraLandmarks.begin(), filterState_.xi0.cameraLandmarks.end(),
-      [&id](const gtsam::Landmark& lm) { return lm.id == id; });
+      [&id](const gtsam::eqvio::Landmark& lm) { return lm.id == id; });
   assert(it != filterState_.xi0.cameraLandmarks.end());
-  const int i = static_cast<int>(std::distance(filterState_.xi0.cameraLandmarks.begin(), it));
-  return filterState_.Sigma.block<3, 3>(gtsam::VIOSensorState::CompDim + 3 * i,
-                                        gtsam::VIOSensorState::CompDim + 3 * i);
+  const int i = static_cast<int>(
+      std::distance(filterState_.xi0.cameraLandmarks.begin(), it));
+  return filterState_.Sigma.block<3, 3>(gtsam::eqvio::VIOSensorState::CompDim + 3 * i,
+                                        gtsam::eqvio::VIOSensorState::CompDim + 3 * i);
 }
 
 Eigen::Matrix2d EqVIOFilter::getOutputCovById(
     int id, [[maybe_unused]] const gtsam::Point2& y,
-    const std::shared_ptr<const gtsam::VIOCameraModel>& camera) const {
+    const std::shared_ptr<const gtsam::eqvio::VIOCameraModel>& camera) const {
   const Eigen::Matrix3d lmCov = getLandmarkCovById(id);
   const auto it = std::find_if(
       filterState_.xi0.cameraLandmarks.begin(), filterState_.xi0.cameraLandmarks.end(),
-      [&id](const gtsam::Landmark& lm) { return lm.id == id; });
+      [&id](const gtsam::eqvio::Landmark& lm) { return lm.id == id; });
   assert(it != filterState_.xi0.cameraLandmarks.end());
 
-  const size_t i = static_cast<size_t>(std::distance(filterState_.xi0.cameraLandmarks.begin(), it));
-  const gtsam::SOT3& Q_i = gtsam::groupQ(filterState_.X)[i];
+  const size_t i = static_cast<size_t>(
+      std::distance(filterState_.xi0.cameraLandmarks.begin(), it));
+  const gtsam::eqvio::SOT3& Q_i = gtsam::eqvio::Q_landmarkTransforms(filterState_.X)[i];
 
   const gtsam::Matrix23 C0i =
       filterState_.coordinateSuite->outputMatrixCi(it->p, Q_i, camera);
@@ -732,8 +746,8 @@ Eigen::Matrix2d EqVIOFilter::getOutputCovById(
 
 void EqVIOFilter::removeInvalidLandmarks() {
   std::set<int> invalidIds;
-  for (size_t i = 0; i < gtsam::groupN(filterState_.X); ++i) {
-    const double a = SOT3Scale(gtsam::groupQ(filterState_.X)[i]);
+  for (size_t i = 0; i < gtsam::eqvio::N_landmarkCount(filterState_.X); ++i) {
+    const double a = SOT3Scale(gtsam::eqvio::Q_landmarkTransforms(filterState_.X)[i]);
     if (a <= 1e-8 || a > 1e8) {
       invalidIds.insert(filterState_.xi0.cameraLandmarks[i].id);
     }
@@ -744,22 +758,21 @@ void EqVIOFilter::removeInvalidLandmarks() {
 }
 
 void EqVIOFilter::removeOutliers(VisionMeasurement& measurement) {
-  const size_t maxOutliers =
-      static_cast<size_t>((1.0 - settings->featureRetention) * measurement.camCoordinates.size());
+  const size_t maxOutliers = static_cast<size_t>(
+      (1.0 - settings->featureRetention) * measurement.camCoordinates.size());
   if (!measurement.cameraPtr) return;
 
   const auto cameraModel =
       std::make_shared<eqvio_gtsam::GiftCameraAdapter>(measurement.cameraPtr);
-  const gtsam::VisionMeasurement measurementG =
-      eqvio_gtsam::ToGtsam(measurement, cameraModel);
-  const gtsam::VisionMeasurement yHat =
-      gtsam::measureSystemState(stateEstimateGtsam(), cameraModel);
+  const gtsam::eqvio::VisionMeasurement measurementG = eqvio_gtsam::ToGtsam(measurement);
+  const gtsam::eqvio::VisionMeasurement yHat =
+      gtsam::eqvio::measureSystemState(stateEstimateGtsam(), cameraModel);
 
   std::vector<int> proposedOutliers;
   std::map<int, double> absoluteOutliers;
-  for (const auto& [lmId, yHatI] : yHat.camCoordinates) {
-    if (measurementG.camCoordinates.count(lmId) == 0) continue;
-    const double errAbs = (measurementG.camCoordinates.at(lmId) - yHatI).norm();
+  for (const auto& [lmId, yHatI] : yHat) {
+    if (measurementG.count(lmId) == 0) continue;
+    const double errAbs = (measurementG.at(lmId) - yHatI).norm();
     if (errAbs > settings->outlierThresholdAbs) {
       absoluteOutliers[lmId] = errAbs;
       proposedOutliers.push_back(lmId);
@@ -767,16 +780,14 @@ void EqVIOFilter::removeOutliers(VisionMeasurement& measurement) {
   }
 
   std::map<int, double> probabilisticOutliers;
-  for (const auto& [lmId, yI] : measurementG.camCoordinates) {
-    if (absoluteOutliers.count(lmId)) {
-      continue;
-    }
-    const auto itHat = yHat.camCoordinates.find(lmId);
-    if (itHat == yHat.camCoordinates.end()) continue;
+  for (const auto& [lmId, yI] : measurementG) {
+    if (absoluteOutliers.count(lmId)) continue;
+    const auto itHat = yHat.find(lmId);
+    if (itHat == yHat.end()) continue;
     const gtsam::Point2 yTildeI = yI - itHat->second;
 
-    const Eigen::Matrix2d outputCov = getOutputCovById(
-        lmId, measurementG.camCoordinates.at(lmId), cameraModel);
+    const Eigen::Matrix2d outputCov =
+        getOutputCovById(lmId, measurementG.at(lmId), cameraModel);
     const double errProb = yTildeI.transpose() * outputCov.inverse() * yTildeI;
     if (errProb > settings->outlierThresholdProb) {
       probabilisticOutliers[lmId] = errProb;
@@ -788,16 +799,19 @@ void EqVIOFilter::removeOutliers(VisionMeasurement& measurement) {
             [&absoluteOutliers, &probabilisticOutliers](int lmId1, int lmId2) {
               if (absoluteOutliers.count(lmId1)) {
                 if (absoluteOutliers.count(lmId2)) {
-                  return absoluteOutliers.at(lmId1) < absoluteOutliers.at(lmId2);
+                  return absoluteOutliers.at(lmId1) <
+                         absoluteOutliers.at(lmId2);
                 }
                 return false;
               }
               if (absoluteOutliers.count(lmId2)) return true;
-              return probabilisticOutliers.at(lmId1) < probabilisticOutliers.at(lmId2);
+              return probabilisticOutliers.at(lmId1) <
+                     probabilisticOutliers.at(lmId2);
             });
   std::reverse(proposedOutliers.begin(), proposedOutliers.end());
   if (proposedOutliers.size() > maxOutliers) {
-    proposedOutliers.erase(proposedOutliers.begin() + maxOutliers, proposedOutliers.end());
+    proposedOutliers.erase(proposedOutliers.begin() + maxOutliers,
+                           proposedOutliers.end());
   }
 
   for (const int lmId : proposedOutliers) {

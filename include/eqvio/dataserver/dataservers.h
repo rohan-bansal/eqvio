@@ -26,6 +26,8 @@
 #include "eqvio/dataserver/SimulationDataServer.h"
 #include "eqvio/dataserver/ThreadedDataServer.h"
 
+#include <stdexcept>
+
 #if EQVIO_BUILD_ROSBAG
 #include "eqvio/dataserver/HiltiDatasetReader.h"
 #include "eqvio/dataserver/RosbagDatasetReader.h"
@@ -49,6 +51,24 @@ createDatasetReader(const std::string& dataMode, const std::string& datasetFileN
         datasetReader = std::make_unique<HiltiDatasetReader>(datasetFileName);
     }
 #endif
+
+    if (!datasetReader) {
+#if EQVIO_BUILD_ROSBAG
+        throw std::invalid_argument(
+            "Unsupported dataset mode '" + dataMode +
+            "'. Supported modes: asl, anu, uzhfpv, ros, hilti.");
+#else
+        if (dataMode == "ros" || dataMode == "hilti") {
+            throw std::runtime_error(
+                "Mode '" + dataMode +
+                "' requires rosbag support, but this binary was built with "
+                "EQVIO_BUILD_ROSBAG=OFF. Reconfigure with -DEQVIO_BUILD_ROSBAG=ON.");
+        }
+        throw std::invalid_argument(
+            "Unsupported dataset mode '" + dataMode +
+            "'. Supported modes: asl, anu, uzhfpv.");
+#endif
+    }
 
     datasetReader->cameraLag = cameraLag;
     return datasetReader;

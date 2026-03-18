@@ -30,7 +30,7 @@
 
 namespace eqvio_gtsam {
 
-class GiftCameraAdapter final : public gtsam::VIOCameraModel {
+class GiftCameraAdapter final : public gtsam::eqvio::VIOCameraModel {
  public:
   explicit GiftCameraAdapter(const GIFT::GICameraPtr& camera);
 
@@ -50,22 +50,19 @@ liepp::SO3d Rot3ToLiepp(const gtsam::Rot3& R);
 gtsam::Pose3 LieppToPose3(const liepp::SE3d& P);
 liepp::SE3d Pose3ToLiepp(const gtsam::Pose3& P);
 
-gtsam::SOT3 LieppToSOT3(const liepp::SOT3d& Q);
-liepp::SOT3d SOT3ToLiepp(const gtsam::SOT3& Q);
+gtsam::eqvio::SOT3 LieppToSOT3(const liepp::SOT3d& Q);
+liepp::SOT3d SOT3ToLiepp(const gtsam::eqvio::SOT3& Q);
 
-gtsam::IMUVelocity ToGtsam(const IMUVelocity& imu);
-IMUVelocity ToEqvio(const gtsam::IMUVelocity& imu);
+gtsam::eqvio::IMUInput ToGtsam(const IMUVelocity& imu);
+IMUVelocity ToEqvio(const gtsam::eqvio::IMUInput& imu);
 
-gtsam::VisionMeasurement ToGtsam(const VisionMeasurement& y);
-gtsam::VisionMeasurement ToGtsam(
-    const VisionMeasurement& y,
-    const std::shared_ptr<const gtsam::VIOCameraModel>& cameraModel);
-VisionMeasurement ToEqvio(const gtsam::VisionMeasurement& y);
+gtsam::eqvio::VisionMeasurement ToGtsam(const VisionMeasurement& y);
+VisionMeasurement ToEqvio(const gtsam::eqvio::VisionMeasurement& y);
 
-gtsam::VIOState ToGtsam(const VIOState& xi);
-VIOState ToEqvio(const gtsam::VIOState& xi);
+gtsam::eqvio::VIOState ToGtsam(const VIOState& xi);
+VIOState ToEqvio(const gtsam::eqvio::VIOState& xi);
 
-gtsam::VIOGroup ToGtsam(const VIOGroup& X);
-VIOGroup ToEqvio(const gtsam::VIOGroup& X);
+gtsam::eqvio::VIOGroup ToGtsam(const VIOGroup& X);
+VIOGroup ToEqvio(const gtsam::eqvio::VIOGroup& X);
 
 }  // namespace eqvio_gtsam

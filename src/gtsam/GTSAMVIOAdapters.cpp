@@ -24,9 +24,21 @@ namespace eqvio_gtsam {
 
 namespace {
 
-double SOT3Scale(const gtsam::SOT3& Q) { return std::exp(Q.second); }
+double SOT3Scale(const gtsam::eqvio::SOT3& Q) { return std::exp(Q.second); }
 
-const gtsam::SO3& SOT3Rotation(const gtsam::SOT3& Q) { return Q.first; }
+const gtsam::SO3& SOT3Rotation(const gtsam::eqvio::SOT3& Q) {
+  return Q.first;
+}
+
+gtsam::eqvio::VIOBias VectorToBias(const Eigen::Matrix<double, 6, 1>& v) {
+  return gtsam::eqvio::VIOBias(v.segment<3>(3), v.segment<3>(0));
+}
+
+Eigen::Matrix<double, 6, 1> BiasToVector(const gtsam::eqvio::VIOBias& bias) {
+  Eigen::Matrix<double, 6, 1> v;
+  v << bias.gyroscope(), bias.accelerometer();
+  return v;
+}
 
 }  // namespace
 
@@ -62,16 +74,16 @@ liepp::SE3d Pose3ToLiepp(const gtsam::Pose3& P) {
   return liepp::SE3d(Rot3ToLiepp(P.rotation()), P.translation());
 }
 
-gtsam::SOT3 LieppToSOT3(const liepp::SOT3d& Q) {
-  return gtsam::SOT3(gtsam::SO3(Q.R.asMatrix()), std::log(Q.a));
+gtsam::eqvio::SOT3 LieppToSOT3(const liepp::SOT3d& Q) {
+  return gtsam::eqvio::SOT3(gtsam::SO3(Q.R.asMatrix()), std::log(Q.a));
 }
 
-liepp::SOT3d SOT3ToLiepp(const gtsam::SOT3& Q) {
+liepp::SOT3d SOT3ToLiepp(const gtsam::eqvio::SOT3& Q) {
   return liepp::SOT3d(liepp::SO3d(SOT3Rotation(Q).matrix()), SOT3Scale(Q));
 }
 
-gtsam::IMUVelocity ToGtsam(const IMUVelocity& imu) {
-  gtsam::IMUVelocity out;
+gtsam::eqvio::IMUInput ToGtsam(const IMUVelocity& imu) {
+  gtsam::eqvio::IMUInput out;
   out.stamp = imu.stamp;
   out.gyr = imu.gyr;
   out.acc = imu.acc;
@@ -80,7 +92,7 @@ gtsam::IMUVelocity ToGtsam(const IMUVelocity& imu) {
   return out;
 }
 
-IMUVelocity ToEqvio(const gtsam::IMUVelocity& imu) {
+IMUVelocity ToEqvio(const gtsam::eqvio::IMUInput& imu) {
   IMUVelocity out;
   out.stamp = imu.stamp;
   out.gyr = imu.gyr;
@@ -90,41 +102,20 @@ IMUVelocity ToEqvio(const gtsam::IMUVelocity& imu) {
   return out;
 }
 
-gtsam::VisionMeasurement ToGtsam(const VisionMeasurement& y) {
-  gtsam::VisionMeasurement out;
-  out.stamp = y.stamp;
-  out.camCoordinates = y.camCoordinates;
-  if (y.cameraPtr) {
-    out.camera = std::make_shared<GiftCameraAdapter>(y.cameraPtr);
-  }
-  return out;
+gtsam::eqvio::VisionMeasurement ToGtsam(const VisionMeasurement& y) {
+  return y.camCoordinates;
 }
 
-gtsam::VisionMeasurement ToGtsam(
-    const VisionMeasurement& y,
-    const std::shared_ptr<const gtsam::VIOCameraModel>& cameraModel) {
-  gtsam::VisionMeasurement out;
-  out.stamp = y.stamp;
-  out.camCoordinates = y.camCoordinates;
-  out.camera = cameraModel;
-  return out;
-}
-
-VisionMeasurement ToEqvio(const gtsam::VisionMeasurement& y) {
+VisionMeasurement ToEqvio(const gtsam::eqvio::VisionMeasurement& y) {
   VisionMeasurement out;
-  out.stamp = y.stamp;
-  out.camCoordinates = y.camCoordinates;
-
-  if (y.camera) {
-    const auto adapter = std::dynamic_pointer_cast<const GiftCameraAdapter>(y.camera);
-    if (adapter) out.cameraPtr = adapter->camera();
-  }
+  out.stamp = -1.0;
+  out.camCoordinates = y;
   return out;
 }
 
-gtsam::VIOState ToGtsam(const VIOState& xi) {
-  gtsam::VIOState out;
-  out.sensor.inputBias = xi.sensor.inputBias;
+gtsam::eqvio::VIOState ToGtsam(const VIOState& xi) {
+  gtsam::eqvio::VIOState out;
+  out.sensor.inputBias = VectorToBias(xi.sensor.inputBias);
   out.sensor.pose = LieppToPose3(xi.sensor.pose);
   out.sensor.velocity = xi.sensor.velocity;
   out.sensor.cameraOffset = LieppToPose3(xi.sensor.cameraOffset);
@@ -138,9 +129,9 @@ gtsam::VIOState ToGtsam(const VIOState& xi) {
   return out;
 }
 
-VIOState ToEqvio(const gtsam::VIOState& xi) {
+VIOState ToEqvio(const gtsam::eqvio::VIOState& xi) {
   VIOState out;
-  out.sensor.inputBias = xi.sensor.inputBias;
+  out.sensor.inputBias = BiasToVector(xi.sensor.inputBias);
   out.sensor.pose = Pose3ToLiepp(xi.sensor.pose);
   out.sensor.velocity = xi.sensor.velocity;
   out.sensor.cameraOffset = Pose3ToLiepp(xi.sensor.cameraOffset);
@@ -154,34 +145,35 @@ VIOState ToEqvio(const gtsam::VIOState& xi) {
   return out;
 }
 
-gtsam::VIOGroup ToGtsam(const VIOGroup& X) {
-  gtsam::VIOSE23::Matrix3K x;
+gtsam::eqvio::VIOGroup ToGtsam(const VIOGroup& X) {
+  gtsam::eqvio::VIOSE23::Matrix3K x;
   x.col(0) = X.A.x;
   x.col(1) = X.w;
 
-  std::vector<gtsam::SOT3> q;
+  std::vector<gtsam::eqvio::SOT3> q;
   q.reserve(X.Q.size());
   for (const liepp::SOT3d& Qi : X.Q) {
     q.emplace_back(LieppToSOT3(Qi));
   }
 
-  return gtsam::makeVIOGroup(gtsam::VIOSE23(gtsam::Rot3(X.A.R.asMatrix()), x),
-                             X.beta, LieppToPose3(X.B),
-                             gtsam::VIOLandmarkGroup(q));
+  return gtsam::eqvio::makeVIOGroup(
+      gtsam::eqvio::VIOSE23(gtsam::Rot3(X.A.R.asMatrix()), x),
+      VectorToBias(X.beta), LieppToPose3(X.B), gtsam::eqvio::VIOLandmarkGroup(q));
 }
 
-VIOGroup ToEqvio(const gtsam::VIOGroup& X) {
+VIOGroup ToEqvio(const gtsam::eqvio::VIOGroup& X) {
   VIOGroup out;
-  out.beta = gtsam::groupBeta(X);
-  out.A = liepp::SE3d(liepp::SO3d(gtsam::groupA(X).rotation().matrix()),
-                      gtsam::groupA(X).x(0));
-  out.w = gtsam::groupA(X).x(1);
-  out.B = Pose3ToLiepp(gtsam::groupB(X));
+  out.beta = BiasToVector(gtsam::eqvio::Beta_biasOffset(X));
+  out.A = liepp::SE3d(
+      liepp::SO3d(gtsam::eqvio::A_sensorKinematics(X).rotation().matrix()),
+      gtsam::eqvio::A_sensorKinematics(X).x(0));
+  out.w = gtsam::eqvio::A_sensorKinematics(X).x(1);
+  out.B = Pose3ToLiepp(gtsam::eqvio::B_cameraExtrinsics(X));
   out.id.clear();
 
-  out.Q.resize(gtsam::groupQ(X).size());
-  for (size_t i = 0; i < gtsam::groupQ(X).size(); ++i) {
-    out.Q[i] = SOT3ToLiepp(gtsam::groupQ(X)[i]);
+  out.Q.resize(gtsam::eqvio::Q_landmarkTransforms(X).size());
+  for (size_t i = 0; i < gtsam::eqvio::Q_landmarkTransforms(X).size(); ++i) {
+    out.Q[i] = SOT3ToLiepp(gtsam::eqvio::Q_landmarkTransforms(X)[i]);
   }
 
   return out;

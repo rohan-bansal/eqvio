@@ -1,5 +1,6 @@
 .vscode/*
 build/*
+build-gtsam-min/*
 build_stable/*
 .cache/*
 cmake-build-Release/*

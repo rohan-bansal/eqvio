@@ -54,10 +54,22 @@ int main(int argc, char const* argv[]) {
         .default_value(false)
         .implicit_value(true);
     program.add_argument("--mode").default_value(std::string("asl")).action([](const std::string& value) {
+#if EQVIO_BUILD_ROSBAG
         static const std::vector<std::string> choices = {"asl", "uzhfpv", "anu", "ros", "hilti"};
+#else
+        static const std::vector<std::string> choices = {"asl", "uzhfpv", "anu"};
+#endif
         if (std::find(choices.begin(), choices.end(), value) != choices.end()) {
             return value;
         }
+#if !EQVIO_BUILD_ROSBAG
+        if (value == "ros" || value == "hilti") {
+            throw std::invalid_argument(
+                "Mode '" + value +
+                "' requires rosbag support, but this binary was built with "
+                "EQVIO_BUILD_ROSBAG=OFF.");
+        }
+#endif
         throw std::invalid_argument("Invalid mode requested.");
     });
     program.add_argument("--simvis")
@@ -96,7 +108,7 @@ int main(int argc, char const* argv[]) {
     // Read the arguments
     try {
         program.parse_args(argc, argv);
-    } catch (const std::runtime_error& err) {
+    } catch (const std::exception& err) {
         std::cout << err.what() << '\n' << program;
         exit(0);
     }

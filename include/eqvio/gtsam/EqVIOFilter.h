@@ -22,8 +22,8 @@
 #include <vector>
 
 #include <gtsam/navigation/EquivariantFilter.h>
-#include <gtsam_unstable/navigation/VIOEqFMatrices.h>
 #include <gtsam_unstable/navigation/EqVIOSymmetry.h>
+#include <gtsam_unstable/navigation/VIOEqFMatrices.h>
 
 #include "eqvio/VIOFilter.h"
 #include "eqvio/csv/CSVReader.h"
@@ -36,18 +36,21 @@
  * The external API mirrors VIOFilter to support backend switching in eqvio_opt.
  */
 class EqVIOFilter
-    : public gtsam::EquivariantFilter<gtsam::VIOState, gtsam::VIOSymmetry> {
+    : public gtsam::EquivariantFilter<gtsam::eqvio::VIOState,
+                                      gtsam::eqvio::VIOSymmetry> {
  public:
-  using Base = gtsam::EquivariantFilter<gtsam::VIOState, gtsam::VIOSymmetry>;
+  using Base = gtsam::EquivariantFilter<gtsam::eqvio::VIOState,
+                                        gtsam::eqvio::VIOSymmetry>;
   using Settings = VIOFilter::Settings;
 
   struct EqFStateView {
-    const gtsam::EqFCoordinateSuite* coordinateSuite =
-        &gtsam::EqFCoordinateSuite_invdepth;
-    gtsam::VIOState xi0;
-    gtsam::VIOGroup X = gtsam::makeVIOGroupIdentity();
+    const gtsam::eqvio::EqFCoordinateSuite* coordinateSuite =
+        &gtsam::eqvio::EqFCoordinateSuite_invdepth;
+    gtsam::eqvio::VIOState xi0;
+    gtsam::eqvio::VIOGroup X = gtsam::eqvio::makeVIOGroupIdentity();
     Eigen::MatrixXd Sigma = Eigen::MatrixXd::Identity(
-        gtsam::VIOSensorState::CompDim, gtsam::VIOSensorState::CompDim);
+        gtsam::eqvio::VIOSensorState::CompDim,
+        gtsam::eqvio::VIOSensorState::CompDim);
     double currentTime = -1.0;
   };
 
@@ -91,58 +94,60 @@ class EqVIOFilter
   friend CSVLine& operator<<(CSVLine& line, const EqVIOFilter& filter);
 
  private:
-  static gtsam::CoordinateChoice toGtsamCoordinateChoice(
+  static gtsam::eqvio::CoordinateChoice toGtsamCoordinateChoice(
       const CoordinateChoice& coordinateChoice);
   static gtsam::Rot3 rotationFromTwoVectors(const gtsam::Vector3& from,
                                             const gtsam::Vector3& to);
 
   void syncBase(bool resetReference);
-  gtsam::VIOState stateEstimateGtsam() const;
-  gtsam::VIOState predictStateGtsam(
+  gtsam::eqvio::VIOState stateEstimateGtsam() const;
+  gtsam::eqvio::VIOState predictStateGtsam(
       const double& stamp, const std::vector<IMUVelocity>& velocityBuffer) const;
 
-  void integrateObserverState(const gtsam::IMUVelocity& imuVelocity,
+  void integrateObserverState(const gtsam::eqvio::IMUInput& imuVelocity,
                               const double& dt, bool discreteLift);
-  void predict(const gtsam::IMUVelocity& imuVelocity, const double& dt,
+  void predict(const gtsam::eqvio::IMUInput& imuVelocity, const double& dt,
                bool discreteLift);
-  void predictWithJacobian(const gtsam::IMUVelocity& imuVelocity,
+  void predictWithJacobian(const gtsam::eqvio::IMUInput& imuVelocity,
                            const double& dt, bool discreteLift,
                            const Eigen::MatrixXd& A,
                            const Eigen::MatrixXd& Qc);
-  void update(const gtsam::VisionMeasurement& measurement,
+  void update(const gtsam::eqvio::VisionMeasurement& measurement,
+              const std::shared_ptr<const gtsam::eqvio::VIOCameraModel>& camera,
               const Eigen::MatrixXd& outputGainMatrix,
               bool useEquivariantOutput, bool discreteCorrection);
-  void integrateRiccatiStateFast(const gtsam::IMUVelocity& imuVelocity,
-                                 const double& dt,
-                                 const Eigen::Matrix<double, IMUVelocity::CompDim,
-                                                     IMUVelocity::CompDim>&
-                                     inputGainMatrix,
-                                 const Eigen::MatrixXd& stateGainMatrix);
+  void integrateRiccatiStateFast(
+      const gtsam::eqvio::IMUInput& imuVelocity, const double& dt,
+      const Eigen::Matrix<double, IMUVelocity::CompDim, IMUVelocity::CompDim>&
+          inputGainMatrix,
+      const Eigen::MatrixXd& stateGainMatrix);
   void integrateRiccatiStateAccurate(
-      const gtsam::IMUVelocity& imuVelocity, const double& dt,
+      const gtsam::eqvio::IMUInput& imuVelocity, const double& dt,
       const Eigen::Matrix<double, IMUVelocity::CompDim, IMUVelocity::CompDim>&
           inputGainMatrix,
       const Eigen::MatrixXd& stateGainMatrix);
   void integrateRiccatiStateDiscrete(
-      const gtsam::IMUVelocity& imuVelocity, const double& dt,
+      const gtsam::eqvio::IMUInput& imuVelocity, const double& dt,
       const Eigen::Matrix<double, IMUVelocity::CompDim, IMUVelocity::CompDim>&
           inputGainMatrix,
       const Eigen::MatrixXd& stateGainMatrix);
 
-  void performVisionUpdate(const gtsam::VisionMeasurement& measurement,
+  void performVisionUpdate(const gtsam::eqvio::VisionMeasurement& measurement,
+                           const std::shared_ptr<const gtsam::eqvio::VIOCameraModel>& camera,
                            const Eigen::MatrixXd& outputGainMatrix,
                            bool useEquivariantOutput, bool discreteCorrection);
 
   void removeLandmarkByIndex(int idx);
   void removeLandmarkById(int id);
   void removeInvalidLandmarks();
-  void addNewLandmarksInternal(std::vector<gtsam::Landmark>& newLandmarks,
-                               const Eigen::MatrixXd& newLandmarkCov);
+  void addNewLandmarksInternal(
+      std::vector<gtsam::eqvio::Landmark>& newLandmarks,
+      const Eigen::MatrixXd& newLandmarkCov);
 
   Eigen::Matrix3d getLandmarkCovById(int id) const;
   Eigen::Matrix2d getOutputCovById(
       int id, const gtsam::Point2& y,
-      const std::shared_ptr<const gtsam::VIOCameraModel>& camera) const;
+      const std::shared_ptr<const gtsam::eqvio::VIOCameraModel>& camera) const;
 
   void syncFromBase();
 };
