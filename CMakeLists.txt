@@ -312,9 +312,11 @@ endif()
 # Add the main executable
 add_executable(eqvio_opt src/main_opt.cpp)
 add_executable(eqvio_sim src/main_sim.cpp)
+add_executable(eqvio_extract_processed_csv src/extract_processed_csv.cpp)
 set(EXECUTABLES_LIST
     eqvio_opt
     eqvio_sim
+    eqvio_extract_processed_csv
 )
 
 foreach(EXECUTABLE_NAME ${EXECUTABLES_LIST})
