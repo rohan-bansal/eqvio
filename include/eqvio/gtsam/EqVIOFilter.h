@@ -68,14 +68,17 @@ class EqVIOFilter {
  private:
   gtsam::eqvio::EqVIOFilter backend_;
   std::vector<IMUVelocity> velocityBuffer_;
+  double currentTime_ = -1.0;
+  std::shared_ptr<const gtsam::eqvio::CameraModel> normalizedCamera_;
 
-  static gtsam::eqvio::CoordinateChoice toGtsamCoordinateChoice(
-      const CoordinateChoice& coordinateChoice);
   static gtsam::eqvio::EqVIOFilterParams toGtsamParams(
       const Settings& settings);
-  gtsam::eqvio::VIOState predictStateGtsam(
+  static gtsam::eqvio::VisionMeasurement toNormalizedMeasurement(
+      const VisionMeasurement& measurement);
+  gtsam::eqvio::State predictStateGtsam(
       const double& stamp, const std::vector<IMUVelocity>& velocityBuffer) const;
-  void trimVelocityBuffer();
+  void propagateUpToTime(double stamp);
+  void trimVelocityBuffer(double targetTime);
 };
 
 CSVLine& operator<<(CSVLine& line, const EqVIOFilter& filter);
